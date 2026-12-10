@@ -53,6 +53,12 @@ CASI_ERRATI: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
     ("soglie invertite", lambda c: c["risk"].update(soft_daily_loss_pct=6)),
     ("chiave rischio mancante", lambda c: c["risk"].pop("max_order_pct")),
     ("blocco mancante", lambda c: c["settings"].pop("costs")),
+    ("warmup negativo", lambda c: c["settings"]["data"].update(warmup_days=-1)),
+    ("tentativi non interi", lambda c: c["settings"]["data"].update(download_retries=1.5)),
+    ("pausa negativa", lambda c: c["settings"]["data"].update(download_pause_seconds=-2)),
+    ("soglia qualità zero", lambda c: c["settings"]["data_quality"].update(min_rows=0)),
+    ("soglia qualità testo", lambda c: c["settings"]["data_quality"].update(max_gap_calendar_days="5")),
+    ("fine dati malformata", lambda c: c["settings"]["data"].update(end="ieri")),
 ]
 
 
@@ -106,3 +112,19 @@ def test_impronta_ignora_env(tmp_path: Path) -> None:
     prima = fingerprint(load_config(radice), radice)
     (radice / ".env").write_text("BROKER_API_KEY=prova\n", encoding="utf-8")
     assert fingerprint(load_config(radice), radice) == prima
+
+
+def test_predefiniti_dati(tmp_path: Path) -> None:
+    """Se le chiavi di download mancano, valgono i predefiniti."""
+    import yaml
+
+    radice = _copia_progetto(tmp_path)
+    percorso = radice / "config" / "settings.yaml"
+    impostazioni = yaml.safe_load(percorso.read_text(encoding="utf-8"))
+    for chiave in ("warmup_days", "end", "download_retries", "download_pause_seconds"):
+        impostazioni["data"].pop(chiave)
+    percorso.write_text(yaml.safe_dump(impostazioni), encoding="utf-8")
+    cfg = load_config(radice)
+    validate_config(cfg)
+    assert cfg["settings"]["data"]["warmup_days"] == 400
+    assert cfg["settings"]["data"]["end"] is None

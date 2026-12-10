@@ -7,6 +7,17 @@ data:
   provider: yahoo              # fonte dati giornaliera gratuita (non ufficiale)
   bar_size: 1d                 # barre giornaliere
   adjusted: true               # prezzi aggiustati per split e dividendi
+  warmup_days: 400             # giorni di calendario scaricati PRIMA di selection_start, per gli indicatori (esempio)
+  end: null                    # data finale del download; null significa "fino a oggi"
+  download_retries: 2          # tentativi in più se il download di un ticker fallisce (esempio)
+  download_pause_seconds: 2    # pausa tra un tentativo e l'altro, in secondi (esempio)
+
+data_quality:                  # soglie del controllo qualità: tutti valori ESEMPIO
+  max_gap_calendar_days: 5     # salto massimo di giorni di calendario tra due barre
+  max_daily_move_pct: 25       # variazione giornaliera oltre cui si segnala, in %
+  max_zero_volume_pct: 1       # quota massima di giorni con volume zero, in %
+  min_rows: 504                # barre minime (circa due anni di borsa)
+  max_staleness_days: 5        # giorni di calendario oltre cui l'ultima barra è "vecchia"
 
 universe:                      # esempi didattici, non raccomandazioni
   study_tickers: [SPY, QQQ, IWM, DIA, XLK, XLF, XLY, XLE, XLV, XLU, GLD, TLT, IEF, SHY]

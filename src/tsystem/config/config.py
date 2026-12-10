@@ -21,6 +21,13 @@ import yaml
 
 RADICE = Path(__file__).resolve().parents[3]
 
+# Valori predefiniti: usati quando una chiave manca in settings.yaml.
+PREDEFINITI: dict[str, dict[str, Any]] = {
+    "data": {"warmup_days": 400, "end": None, "download_retries": 2, "download_pause_seconds": 2},
+    "data_quality": {"max_gap_calendar_days": 5, "max_daily_move_pct": 25, "max_zero_volume_pct": 1,
+                     "min_rows": 504, "max_staleness_days": 5},
+}
+
 
 class ConfigError(ValueError):
     """Errore di configurazione con messaggio chiaro in italiano."""
@@ -46,6 +53,11 @@ def load_config(radice: Path | None = None) -> dict[str, Any]:
     radice = radice or RADICE
     cartella = radice / "config"
     settings = _leggi_yaml(cartella / "settings.yaml")
+    for sezione, valori in PREDEFINITI.items():
+        blocco = settings.setdefault(sezione, {}) or {}
+        settings[sezione] = blocco
+        for chiave, valore in valori.items():
+            blocco.setdefault(chiave, valore)
     rischio_rel = (settings.get("risk") or {}).get("config_file", "config/risk.yaml")
     return {
         "settings": settings,
@@ -118,6 +130,20 @@ def validate_config(config: dict[str, Any]) -> list[str]:
         avvisi.append(msg)
         warnings.warn(msg, stacklevel=2)
 
+    dati = s.get("data") or {}
+    for nome in ("warmup_days", "download_retries", "download_pause_seconds"):
+        valore = dati.get(nome)
+        if isinstance(valore, bool) or not isinstance(valore, int) or valore < 0:
+            raise ConfigError(f"«data.{nome}» deve essere un numero intero non negativo, trovato: {valore!r}.")
+    if dati.get("end") is not None:
+        fine_dati = _data(dati["end"], "data.end")
+        if fine_dati <= inizio:
+            raise ConfigError("«data.end» deve essere successiva a selection_start.")
+
+    for nome, valore in (s.get("data_quality") or {}).items():
+        if _numero(valore, f"data_quality.{nome}") <= 0:
+            raise ConfigError(f"«data_quality.{nome}» deve essere un numero positivo.")
+
     costi = _richiedi(s, "costs", "settings.yaml")
     for nome, valore in costi.items():
         if _numero(valore, nome) < 0:
@@ -178,7 +204,7 @@ def fingerprint(config: dict[str, Any], radice: Path | None = None) -> str:
     h.update(json.dumps(config, sort_keys=True, default=str).encode("utf-8"))
     cartella_dati = radice / "data" / "processed"
     if cartella_dati.exists():
-        for file in sorted(p for p in cartella_dati.rglob("*") if p.is_file() and p.name != ".gitkeep"):
+        for file in sorted(p for p in cartella_dati.rglob("*") if p.is_file() and p.suffix == ".csv"):
             h.update(str(file.relative_to(radice)).encode("utf-8"))
             h.update(hashlib.sha256(file.read_bytes()).digest())
     h.update(platform.python_version().encode("utf-8"))

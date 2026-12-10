@@ -12,6 +12,8 @@ __pycache__/
 *.egg-info/
 
 # Contenuto generato sul computer del lettore (le cartelle restano grazie a .gitkeep)
+data/import/*
+!data/import/.gitkeep
 data/raw/*
 !data/raw/.gitkeep
 data/processed/*
