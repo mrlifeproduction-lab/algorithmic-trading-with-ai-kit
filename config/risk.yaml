@@ -4,3 +4,6 @@ max_total_exposure_pct: 100    # esposizione totale massima, esempio
 soft_daily_loss_pct: 3         # sopra questa perdita giornaliera non si aprono nuovi satelliti, esempio
 pause_daily_loss_pct: 5        # sopra questa perdita giornaliera si crea il file di pausa, esempio
 leverage_allowed: false        # nessuna leva nel sistema di base
+max_ticker_pct: 80             # quota massima di un singolo ticker (somma di core e satelliti), esempio
+max_risk_per_trade_pct: 0.5    # perdita massima per operazione, in % del conto (con lo stop), esempio
+pause_drawdown_pct: 15         # calo dal massimo del conto oltre il quale scatta la pausa, esempio

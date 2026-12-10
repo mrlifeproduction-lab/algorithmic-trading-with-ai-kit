@@ -66,6 +66,14 @@ allocation:
   sleeves_pct: 30              # quota assegnata ai satelliti; core_pct + sleeves_pct deve fare 100
   max_sleeves: 3               # numero massimo di satelliti attivi
 
+pairing:                       # abbinamento strategia–asset (prompt 8.2): valori ESEMPIO
+  max_assets_per_sleeve: 4     # numero massimo di asset provati per ciascun satellite
+  allow_uncertain: false       # se true, gli asset "incerto" entrano come "debole"
+
+sizing:                        # dimensionamento (prompt 10.1): valori ESEMPIO
+  vol_factor_on_core: false    # il core è già governato dal suo interruttore di trend
+  min_order_value: 50          # valore minimo di un ordine, in valuta del conto
+
 risk:
   config_file: config/risk.yaml
 

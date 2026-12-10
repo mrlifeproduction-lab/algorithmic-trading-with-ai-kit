@@ -32,7 +32,13 @@ PREDEFINITI: dict[str, dict[str, Any]] = {
                     "drop_vol_lookback": 60, "drop_vol_mult": 1.5, "reversion_horizon": 5,
                     "min_events_momentum": 10, "min_events_reversion": 15, "min_ratio": 1.0,
                     "min_days_per_regime": 60, "defensive_max_corr": 0.5, "periods_per_year": 252},
+    "pairing": {"max_assets_per_sleeve": 4, "allow_uncertain": False},
+    "sizing": {"vol_factor_on_core": False, "min_order_value": 50},
 }
+
+# Valori predefiniti di risk.yaml per le chiavi aggiunte nella fase Strategia.
+PREDEFINITI_RISCHIO: dict[str, Any] = {"max_ticker_pct": 80, "max_risk_per_trade_pct": 0.5,
+                                       "pause_drawdown_pct": 15}
 
 
 class ConfigError(ValueError):
@@ -67,7 +73,7 @@ def load_config(radice: Path | None = None) -> dict[str, Any]:
     rischio_rel = (settings.get("risk") or {}).get("config_file", "config/risk.yaml")
     return {
         "settings": settings,
-        "risk": _leggi_yaml(radice / rischio_rel),
+        "risk": {**PREDEFINITI_RISCHIO, **_leggi_yaml(radice / rischio_rel)},
         "strategies": _leggi_yaml(cartella / "strategies.yaml"),
     }
 
@@ -177,6 +183,16 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     if not -1 <= _numero(studio.get("defensive_max_corr"), "asset_study.defensive_max_corr") <= 1:
         raise ConfigError("«asset_study.defensive_max_corr» deve essere tra -1 e 1.")
 
+    abb = s["pairing"]
+    _intero_positivo(abb.get("max_assets_per_sleeve"), "pairing.max_assets_per_sleeve")
+    if not isinstance(abb.get("allow_uncertain"), bool):
+        raise ConfigError("«pairing.allow_uncertain» deve essere true oppure false.")
+    dim = s["sizing"]
+    if not isinstance(dim.get("vol_factor_on_core"), bool):
+        raise ConfigError("«sizing.vol_factor_on_core» deve essere true oppure false.")
+    if _numero(dim.get("min_order_value"), "sizing.min_order_value") < 0:
+        raise ConfigError("«sizing.min_order_value» non può essere negativo.")
+
     costi = _richiedi(s, "costs", "settings.yaml")
     for nome, valore in costi.items():
         if _numero(valore, nome) < 0:
@@ -206,6 +222,12 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     pausa = _numero(_richiedi(r, "pause_daily_loss_pct", "risk.yaml"), "pause_daily_loss_pct")
     if morbida >= pausa:
         raise ConfigError("soft_daily_loss_pct deve essere minore di pause_daily_loss_pct.")
+    for nome in ("max_ticker_pct", "max_risk_per_trade_pct", "pause_drawdown_pct"):
+        valore = _numero(_richiedi(r, nome, "risk.yaml"), nome)
+        if not 0 < valore <= 100:
+            raise ConfigError(f"«{nome}» deve essere tra 0 (escluso) e 100.")
+    if _numero(r["max_total_exposure_pct"], "max_total_exposure_pct") > 100:
+        raise ConfigError("«max_total_exposure_pct» non può superare 100: la leva è vietata.")
     for nome in ("max_order_pct", "max_total_exposure_pct"):
         valore = _numero(_richiedi(r, nome, "risk.yaml"), nome)
         if not 0 < valore <= 100:

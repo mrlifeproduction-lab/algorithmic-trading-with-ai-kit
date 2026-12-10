@@ -47,6 +47,7 @@ Percorsi relativi a `src/tsystem/`. Ogni modulo ha una sola responsabilità e un
 | S | `strategies/core.py` | strategia del core | segnali → posizione core |
 | S | `strategies/sleeves.py` | strategie dei satelliti | segnali → posizioni satelliti |
 | S | `strategies/registry.py` | elenco e stato delle strategie | `strategies.yaml` → registro |
+| S | `analysis/pairing.py` | abbinamento meccanico strategia–asset | studio degli asset, schede → griglia |
 | S | `portfolio/sizing.py` | dimensione delle posizioni | segnali, conto → quantità |
 | S | `risk/limits.py` | limiti di rischio (solo riducono) | ordini → ordini ridotti o bloccati |
 | S | `risk/killswitch.py` | pausa e arresto sicuro | eventi → file di pausa |
