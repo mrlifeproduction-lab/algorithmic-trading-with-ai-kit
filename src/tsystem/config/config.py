@@ -40,6 +40,7 @@ PREDEFINITI: dict[str, dict[str, Any]] = {
     "validation": {"min_trades": 30, "min_return_over_drawdown": 0.5, "max_drawdown_pct": 25,
                    "max_best_trade_share_pct": 30, "min_positive_years_pct": 60},
     "neighbors": {"step_pct": 20, "steps": [-1, 1], "min_pass_pct": 70, "min_median_ratio_pct": 60},
+    "walkforward": {"test_months": 6, "min_segments": 4, "min_trades_per_segment": 3, "min_pass_pct": 60},
 }
 
 # Valori predefiniti di risk.yaml per le chiavi aggiunte nella fase Strategia.
@@ -252,6 +253,11 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     for nome in ("min_pass_pct", "min_median_ratio_pct"):
         if not 0 <= _numero(vic[nome], f"neighbors.{nome}") <= 100:
             raise ConfigError(f"«neighbors.{nome}» deve essere una percentuale tra 0 e 100.")
+    wf = s["walkforward"]
+    for nome in ("test_months", "min_segments", "min_trades_per_segment"):
+        _intero_positivo(wf[nome], f"walkforward.{nome}")
+    if not 0 <= _numero(wf["min_pass_pct"], "walkforward.min_pass_pct") <= 100:
+        raise ConfigError("«walkforward.min_pass_pct» deve essere una percentuale tra 0 e 100.")
     if not isinstance(s["backtest"]["whole_shares"], bool):
         raise ConfigError("«backtest.whole_shares» deve essere true oppure false.")
     m = s["metrics"]

@@ -98,6 +98,12 @@ neighbors:                     # test dei vicini (prompt 12.2): valori ESEMPIO d
   min_pass_pct: 70             # % minima di vicini che superano tutte le sette verifiche
   min_median_ratio_pct: 60     # mediana del rendimento/drawdown dei vicini in % di quello della base
 
+walkforward:                   # walk-forward a parametri fissi (prompt 12.4): valori ESEMPIO decisi in anticipo
+  test_months: 6               # durata di ogni tratto di test, in mesi (non c'è una finestra «train»: i parametri sono fissi)
+  min_segments: 4              # tratti valutabili minimi per poter giudicare
+  min_trades_per_segment: 3    # trade minimi perché un tratto sia valutabile
+  min_pass_pct: 60             # % minima di tratti valutabili superati
+
 risk:
   config_file: config/risk.yaml
 

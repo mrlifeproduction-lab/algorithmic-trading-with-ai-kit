@@ -86,7 +86,8 @@ def test_conteggio_tentativi(cfg, radice):
     righe = list(csv.reader((radice / "docs" / "experiments.csv").open(encoding="utf-8")))
     imbuti = [r for r in righe[1:] if r[2] == "collina:imbuto"]
     assert len(imbuti) == 2
-    assert secondo.tentativi == primo.tentativi + 3     # 2 vicini + 1 imbuto in più
+    assert secondo.tentativi == 2 * primo.tentativi      # ogni esecuzione aggiunge le stesse righe (imbuto + cancelli)
+    assert primo.tentativi == len(righe[1:]) // 2
 
 
 def test_nessuna_lettura_della_finestra_bloccata(cfg, radice, monkeypatch):
