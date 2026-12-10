@@ -17,7 +17,7 @@ Tutti i prezzi sono SINTETICI (`src/tsystem/backtest/synthetic.py`), con seme fi
 | `n_events` (n) | 200 | eventi (trade) per serie, distanziati di almeno h + 2 giorni |
 | peso | 0,9 | quota del conto per trade (con peso 1 la liquidità limiterebbe la posizione) |
 | azioni | frazionarie | `whole_shares: false`, per non mescolare l'arrotondamento con il collaudo |
-| costo per lato (c) | 0,05% | valore attuale di `costs.cost_per_side_pct` |
+| costo per lato (c) | 0,05% | fissato nel collaudo (indipendente da `costs.cost_per_side_pct`, così gli intervalli restano validi se cambi il tuo costo) |
 
 **Rendimento netto di un trade** (campo `rend_netto_pct`, profitto netto / controvalore investito):
 con rendimento lordo R, costo d'entrata c e costo d'uscita c × (1 + R):
@@ -34,7 +34,7 @@ uscita all'apertura dopo h giorni: la posizione vive i h movimenti di giornata c
 
 - Lordo atteso: E[R] = (1 + e)^h − 1 = 1,004^5 − 1 = **2,0161%** (i gap hanno media zero).
 - Netto atteso: 2,0161% − 0,05% × (2 + 0,0202) = 2,0161% − 0,1010% = **1,9151%**.
-- Intervallo = atteso ± 3 SE = 1,9151% ± 0,4743% → **[1,4408%; 2,3894%]** sulla media di `rend_netto_pct`.
+- Intervallo = atteso ± 3 SE = 1,9151% ± 0,4743% → **[1,4407%; 2,3894%]** (arrotondamento corretto il 10-12-2026: la formula e i parametri non sono cambiati) sulla media di `rend_netto_pct`.
 - Il semi-intervallo (0,47%) è molto più stretto del vantaggio piantato (2,02%): il test distingue
   davvero un vantaggio da zero.
 - Controllo aggiuntivo: numero di trade = 200 (tutti chiusi «segnale», nessuno «stop» o «fine test»).
