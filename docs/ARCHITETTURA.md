@@ -39,7 +39,9 @@ Percorsi relativi a `src/tsystem/`. Ogni modulo ha una sola responsabilità e un
 | I | `data/validation.py` | controlla qualità, buchi, duplicati, dati vecchi | barre → esito e segnalazioni |
 | I | `data/store.py` | salva i dati e ne calcola l'impronta | barre → file + hash |
 | I | `analysis/asset_study.py` | studia il comportamento degli asset | barre → report ed etichette |
+| I | `analysis/asset_report.py` | report HTML dello studio degli asset | risultati → `reports/asset_study.html` |
 | I | `analysis/regimes.py` | calcola i regimi (trend, volatilità) | barre → regime per data |
+| I | `analysis/market_filter.py` *(opzionale)* | filtro di mercato sul solo core | VIX, ampiezza → filtro attivo |
 | S | `signals/indicators.py` | indicatori (medie, RSI, massimi/minimi, volatilità) | barre → serie |
 | S | `signals/rules.py` | **fonte unica dei segnali** | barre, parametri → segnale 0/1 |
 | S | `strategies/core.py` | strategia del core | segnali → posizione core |
@@ -77,7 +79,7 @@ Percorsi relativi a `src/tsystem/`. Ogni modulo ha una sola responsabilità e un
 ```
 CLAUDE.md · README.md · requirements.txt · .env (a mano, mai versionato) · .env.example · .gitignore
 config/   settings.yaml · strategies.yaml · risk.yaml
-data/     raw/ · processed/ · operational/
+data/     raw/ · processed/ · operational/ · import/
 src/tsystem/  config · data · analysis · signals · strategies · portfolio · risk
               backtest · execution · monitoring · learning
 scripts/  tests/  reports/  logs/  state/  docs/  prompts/

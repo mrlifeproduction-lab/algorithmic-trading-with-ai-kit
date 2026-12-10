@@ -26,6 +26,12 @@ PREDEFINITI: dict[str, dict[str, Any]] = {
     "data": {"warmup_days": 400, "end": None, "download_retries": 2, "download_pause_seconds": 2},
     "data_quality": {"max_gap_calendar_days": 5, "max_daily_move_pct": 25, "max_zero_volume_pct": 1,
                      "min_rows": 504, "max_staleness_days": 5},
+    "regimes": {"trend_sma": 200, "vol_lookback": 20, "vol_baseline_lookback": 252,
+                "volatile_size_factor": 0.5, "trend_buffer_pct": 0.0},
+    "asset_study": {"benchmark": "SPY", "high_lookback": 50, "momentum_horizon": 20, "drop_days": 3,
+                    "drop_vol_lookback": 60, "drop_vol_mult": 1.5, "reversion_horizon": 5,
+                    "min_events_momentum": 10, "min_events_reversion": 15, "min_ratio": 1.0,
+                    "min_days_per_regime": 60, "defensive_max_corr": 0.5, "periods_per_year": 252},
 }
 
 
@@ -78,6 +84,13 @@ def _numero(valore: Any, nome: str) -> float:
     if isinstance(valore, bool) or not isinstance(valore, (int, float)):
         raise ConfigError(f"«{nome}» deve essere un numero, trovato: {valore!r}.")
     return float(valore)
+
+
+def _intero_positivo(valore: Any, nome: str) -> int:
+    """Verifica che il valore sia un intero maggiore di zero."""
+    if isinstance(valore, bool) or not isinstance(valore, int) or valore <= 0:
+        raise ConfigError(f"«{nome}» deve essere un numero intero positivo, trovato: {valore!r}.")
+    return valore
 
 
 def _data(valore: Any, nome: str) -> date:
@@ -143,6 +156,26 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     for nome, valore in (s.get("data_quality") or {}).items():
         if _numero(valore, f"data_quality.{nome}") <= 0:
             raise ConfigError(f"«data_quality.{nome}» deve essere un numero positivo.")
+
+    for nome in ("trend_sma", "vol_lookback", "vol_baseline_lookback"):
+        _intero_positivo(s["regimes"].get(nome), f"regimes.{nome}")
+    fattore = _numero(s["regimes"].get("volatile_size_factor"), "regimes.volatile_size_factor")
+    if not 0 < fattore <= 1:
+        raise ConfigError("«regimes.volatile_size_factor» deve essere maggiore di 0 e al massimo 1.")
+    if _numero(s["regimes"].get("trend_buffer_pct"), "regimes.trend_buffer_pct") < 0:
+        raise ConfigError("«regimes.trend_buffer_pct» non può essere negativo.")
+    studio = s["asset_study"]
+    for nome in ("high_lookback", "momentum_horizon", "drop_days", "drop_vol_lookback", "reversion_horizon",
+                 "min_events_momentum", "min_events_reversion", "min_days_per_regime", "periods_per_year"):
+        _intero_positivo(studio.get(nome), f"asset_study.{nome}")
+    if str(studio.get("benchmark", "")).upper() not in [str(t).upper() for t in universo["study_tickers"]]:
+        raise ConfigError("«asset_study.benchmark» deve essere tra gli study_tickers dell'universo.")
+    if _numero(studio.get("min_ratio"), "asset_study.min_ratio") < 0:
+        raise ConfigError("«asset_study.min_ratio» non può essere negativo.")
+    if _numero(studio.get("drop_vol_mult"), "asset_study.drop_vol_mult") <= 0:
+        raise ConfigError("«asset_study.drop_vol_mult» deve essere positivo.")
+    if not -1 <= _numero(studio.get("defensive_max_corr"), "asset_study.defensive_max_corr") <= 1:
+        raise ConfigError("«asset_study.defensive_max_corr» deve essere tra -1 e 1.")
 
     costi = _richiedi(s, "costs", "settings.yaml")
     for nome, valore in costi.items():

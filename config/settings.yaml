@@ -31,6 +31,28 @@ windows:                       # date didattiche: scegli le tue rispetto a oggi
   lock_start: "2025-01-01"        # inizio finestra bloccata (si legge una volta sola)
   # regola pratica: la finestra bloccata dovrebbe durare almeno 12 mesi
 
+regimes:                       # definizioni di trend e volatilità, uguali per studio e regimi (ESEMPI)
+  trend_sma: 200               # media mobile di riferimento per il trend, in sedute
+  vol_lookback: 20             # sedute per misurare la volatilità recente
+  vol_baseline_lookback: 252   # sedute precedenti su cui si calcola la mediana di confronto
+  volatile_size_factor: 0.5    # dimensione delle posizioni nei giorni volatili (tra 0 e 1), esempio
+  trend_buffer_pct: 0.0        # fascia % attorno alla media per evitare scambi continui; 0 = nessuna fascia
+
+asset_study:                   # parametri dello studio descrittivo: valori ESEMPIO didattici
+  benchmark: SPY               # riferimento del mercato
+  high_lookback: 50            # "nuovo massimo" = massimo delle ultime 50 chiusure
+  momentum_horizon: 20         # sedute osservate dopo un nuovo massimo
+  drop_days: 3                 # durata del "calo rapido", in sedute
+  drop_vol_lookback: 60        # sedute per misurare la volatilità normale
+  drop_vol_mult: 1.5           # quanto deve essere forte il calo rispetto alla volatilità normale
+  reversion_horizon: 5         # sedute osservate dopo un calo rapido
+  min_events_momentum: 10      # eventi minimi per giudicare il comportamento "continua"
+  min_events_reversion: 15     # eventi minimi per giudicare il comportamento "rimbalza"
+  min_ratio: 1.0               # rapporto minimo differenza / errore standard per dire "sì"
+  min_days_per_regime: 60      # giorni minimi in un regime per calcolarne le misure
+  defensive_max_corr: 0.5      # correlazione massima col benchmark per dirsi "difensivo"
+  periods_per_year: 252        # sedute di borsa in un anno, per annualizzare
+
 costs:
   cost_per_side_pct: 0.05      # costo per ogni acquisto o vendita, in % (commissioni + slippage), esempio
   cost_stress_multiplier: 2.0  # test di stress: costi moltiplicati per questo valore

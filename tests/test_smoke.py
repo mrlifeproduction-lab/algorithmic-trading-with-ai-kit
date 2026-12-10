@@ -58,6 +58,14 @@ CASI_ERRATI: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
     ("pausa negativa", lambda c: c["settings"]["data"].update(download_pause_seconds=-2)),
     ("soglia qualità zero", lambda c: c["settings"]["data_quality"].update(min_rows=0)),
     ("soglia qualità testo", lambda c: c["settings"]["data_quality"].update(max_gap_calendar_days="5")),
+    ("media trend zero", lambda c: c["settings"]["regimes"].update(trend_sma=0)),
+    ("fattore volatile zero", lambda c: c["settings"]["regimes"].update(volatile_size_factor=0)),
+    ("fattore volatile oltre 1", lambda c: c["settings"]["regimes"].update(volatile_size_factor=1.5)),
+    ("fascia negativa", lambda c: c["settings"]["regimes"].update(trend_buffer_pct=-0.5)),
+    ("orizzonte non intero", lambda c: c["settings"]["asset_study"].update(momentum_horizon=2.5)),
+    ("benchmark fuori universo", lambda c: c["settings"]["asset_study"].update(benchmark="XYZ")),
+    ("rapporto negativo", lambda c: c["settings"]["asset_study"].update(min_ratio=-1)),
+    ("correlazione oltre 1", lambda c: c["settings"]["asset_study"].update(defensive_max_corr=1.5)),
     ("fine dati malformata", lambda c: c["settings"]["data"].update(end="ieri")),
 ]
 
@@ -128,3 +136,4 @@ def test_predefiniti_dati(tmp_path: Path) -> None:
     validate_config(cfg)
     assert cfg["settings"]["data"]["warmup_days"] == 400
     assert cfg["settings"]["data"]["end"] is None
+
