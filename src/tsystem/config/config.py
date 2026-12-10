@@ -34,6 +34,8 @@ PREDEFINITI: dict[str, dict[str, Any]] = {
                     "min_days_per_regime": 60, "defensive_max_corr": 0.5, "periods_per_year": 252},
     "pairing": {"max_assets_per_sleeve": 4, "allow_uncertain": False},
     "sizing": {"vol_factor_on_core": False, "min_order_value": 50},
+    "backtest": {"whole_shares": True},
+    "metrics": {"periods_per_year": 252, "risk_free_pct": 0},
 }
 
 # Valori predefiniti di risk.yaml per le chiavi aggiunte nella fase Strategia.
@@ -222,6 +224,18 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     pausa = _numero(_richiedi(r, "pause_daily_loss_pct", "risk.yaml"), "pause_daily_loss_pct")
     if morbida >= pausa:
         raise ConfigError("soft_daily_loss_pct deve essere minore di pause_daily_loss_pct.")
+    if not isinstance(s["backtest"]["whole_shares"], bool):
+        raise ConfigError("«backtest.whole_shares» deve essere true oppure false.")
+    m = s["metrics"]
+    ppy = m["periods_per_year"]
+    if isinstance(ppy, bool) or not isinstance(ppy, int) or ppy <= 0:
+        raise ConfigError(f"«metrics.periods_per_year» deve essere un intero positivo, trovato: {ppy!r}.")
+    if _numero(m["risk_free_pct"], "metrics.risk_free_pct") < 0:
+        raise ConfigError("«metrics.risk_free_pct» non può essere negativo.")
+    ppy_studio = (s.get("asset_study") or {}).get("periods_per_year")
+    if ppy_studio is not None and ppy_studio != ppy:
+        raise ConfigError(f"«metrics.periods_per_year» ({ppy}) deve coincidere con «asset_study.periods_per_year» "
+                          f"({ppy_studio}).")
     for nome in ("max_ticker_pct", "max_risk_per_trade_pct", "pause_drawdown_pct"):
         valore = _numero(_richiedi(r, nome, "risk.yaml"), nome)
         if not 0 < valore <= 100:
