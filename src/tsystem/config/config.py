@@ -37,6 +37,9 @@ PREDEFINITI: dict[str, dict[str, Any]] = {
     "backtest": {"whole_shares": True},
     "metrics": {"periods_per_year": 252, "risk_free_pct": 0},
     "lock": {"ledger_path": "state/lock_ledger.json", "require_validated_backtester": True},
+    "validation": {"min_trades": 30, "min_return_over_drawdown": 0.5, "max_drawdown_pct": 25,
+                   "max_best_trade_share_pct": 30, "min_positive_years_pct": 60},
+    "neighbors": {"step_pct": 20, "steps": [-1, 1], "min_pass_pct": 70, "min_median_ratio_pct": 60},
 }
 
 # Valori predefiniti di risk.yaml per le chiavi aggiunte nella fase Strategia.
@@ -232,6 +235,23 @@ def validate_config(config: dict[str, Any]) -> list[str]:
         raise ConfigError("«lock.ledger_path» deve essere un percorso di file.")
     if not isinstance(blocco.get("require_validated_backtester"), bool):
         raise ConfigError("«lock.require_validated_backtester» deve essere true oppure false.")
+    v = s["validation"]
+    _intero_positivo(v["min_trades"], "validation.min_trades")
+    if _numero(v["min_return_over_drawdown"], "validation.min_return_over_drawdown") < 0:
+        raise ConfigError("«validation.min_return_over_drawdown» non può essere negativo.")
+    for nome in ("max_drawdown_pct", "max_best_trade_share_pct", "min_positive_years_pct"):
+        if not 0 <= _numero(v[nome], f"validation.{nome}") <= 100:
+            raise ConfigError(f"«validation.{nome}» deve essere una percentuale tra 0 e 100.")
+    vic = s["neighbors"]
+    if not 0 < _numero(vic["step_pct"], "neighbors.step_pct") < 100:
+        raise ConfigError("«neighbors.step_pct» deve essere una percentuale tra 0 e 100 (esclusi).")
+    passi = vic["steps"]
+    if (not isinstance(passi, list) or not passi
+            or any(isinstance(x, bool) or not isinstance(x, int) or x == 0 for x in passi)):
+        raise ConfigError("«neighbors.steps» deve essere un elenco di interi diversi da zero, per esempio [-1, 1].")
+    for nome in ("min_pass_pct", "min_median_ratio_pct"):
+        if not 0 <= _numero(vic[nome], f"neighbors.{nome}") <= 100:
+            raise ConfigError(f"«neighbors.{nome}» deve essere una percentuale tra 0 e 100.")
     if not isinstance(s["backtest"]["whole_shares"], bool):
         raise ConfigError("«backtest.whole_shares» deve essere true oppure false.")
     m = s["metrics"]

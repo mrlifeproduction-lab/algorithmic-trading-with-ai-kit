@@ -85,6 +85,19 @@ lock:                          # finestra bloccata (prompt 12.1)
   ledger_path: state/lock_ledger.json   # registro degli accessi: solo aggiunte, una riga per evento
   require_validated_backtester: true    # nessuna lettura senza collaudo valido
 
+validation:                    # sette verifiche minime (prompt 12.2/12.3): valori ESEMPIO decisi PRIMA dei risultati
+  min_trades: 30               # numero minimo di trade nella finestra di selezione
+  min_return_over_drawdown: 0.5  # CAGR / |drawdown massimo| minimo
+  max_drawdown_pct: 25         # drawdown massimo accettato, in % (valore assoluto)
+  max_best_trade_share_pct: 30 # quota massima del profitto dovuta al miglior trade, in %
+  min_positive_years_pct: 60   # % minima di anni (con trade) chiusi in positivo
+
+neighbors:                     # test dei vicini (prompt 12.2): valori ESEMPIO decisi PRIMA dei risultati
+  step_pct: 20                 # ampiezza del passo: un vicino è il valore × (1 ± 20%)
+  steps: [-1, 1]               # passi provati per ogni parametro (uno alla volta)
+  min_pass_pct: 70             # % minima di vicini che superano tutte le sette verifiche
+  min_median_ratio_pct: 60     # mediana del rendimento/drawdown dei vicini in % di quello della base
+
 risk:
   config_file: config/risk.yaml
 
