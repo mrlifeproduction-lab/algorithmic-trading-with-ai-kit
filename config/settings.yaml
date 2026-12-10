@@ -104,6 +104,12 @@ walkforward:                   # walk-forward a parametri fissi (prompt 12.4): v
   min_trades_per_segment: 3    # trade minimi perché un tratto sia valutabile
   min_pass_pct: 60             # % minima di tratti valutabili superati
 
+montecarlo:                    # Monte Carlo sui trade (prompt 12.5): valori ESEMPIO decisi in anticipo
+  n_runs: 1000                 # numero di rimescolamenti e di campioni
+  seed: 12345                  # seme fisso: stesso seme, stesso risultato
+  max_dd_p95_pct: 30           # 95° percentile del drawdown accettato, in % (valore assoluto)
+  min_positive_pct: 70         # % minima di campioni con rendimento finale positivo
+
 risk:
   config_file: config/risk.yaml
 

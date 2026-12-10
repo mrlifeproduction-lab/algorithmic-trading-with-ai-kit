@@ -41,6 +41,7 @@ PREDEFINITI: dict[str, dict[str, Any]] = {
                    "max_best_trade_share_pct": 30, "min_positive_years_pct": 60},
     "neighbors": {"step_pct": 20, "steps": [-1, 1], "min_pass_pct": 70, "min_median_ratio_pct": 60},
     "walkforward": {"test_months": 6, "min_segments": 4, "min_trades_per_segment": 3, "min_pass_pct": 60},
+    "montecarlo": {"n_runs": 1000, "seed": 12345, "max_dd_p95_pct": 30, "min_positive_pct": 70},
 }
 
 # Valori predefiniti di risk.yaml per le chiavi aggiunte nella fase Strategia.
@@ -258,6 +259,14 @@ def validate_config(config: dict[str, Any]) -> list[str]:
         _intero_positivo(wf[nome], f"walkforward.{nome}")
     if not 0 <= _numero(wf["min_pass_pct"], "walkforward.min_pass_pct") <= 100:
         raise ConfigError("«walkforward.min_pass_pct» deve essere una percentuale tra 0 e 100.")
+    mc = s["montecarlo"]
+    _intero_positivo(mc["n_runs"], "montecarlo.n_runs")
+    semi = mc["seed"]
+    if isinstance(semi, bool) or not isinstance(semi, int) or semi < 0:
+        raise ConfigError("«montecarlo.seed» deve essere un intero non negativo.")
+    for nome in ("max_dd_p95_pct", "min_positive_pct"):
+        if not 0 <= _numero(mc[nome], f"montecarlo.{nome}") <= 100:
+            raise ConfigError(f"«montecarlo.{nome}» deve essere una percentuale tra 0 e 100.")
     if not isinstance(s["backtest"]["whole_shares"], bool):
         raise ConfigError("«backtest.whole_shares» deve essere true oppure false.")
     m = s["metrics"]

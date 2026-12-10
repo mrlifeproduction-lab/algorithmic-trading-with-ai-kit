@@ -109,11 +109,24 @@ def _g4(contesto: dict[str, Any]) -> dict[str, Any]:
             "soglie": out["soglie"], "motivo": out["esito"]}
 
 
+def _g5(contesto: dict[str, Any]) -> dict[str, Any]:
+    """G5 Monte Carlo (prompt 12.5)."""
+    from tsystem.backtest.montecarlo import montecarlo_test
+    out = montecarlo_test(contesto["scheda"], contesto["cfg"], contesto["dati"],
+                          signal_functions=contesto.get("signal_functions"), radice=contesto.get("radice"))
+    sim = out["sim"] or {}
+    return {"esito": "superato" if out["esito"] == "superato" else "non superato",
+            "valori": {"trade": out["n_trade"], "drawdown p95 (%)": round(sim.get("dd_p95", float("nan")), 2),
+                       "campioni positivi (%)": round(sim.get("positivi_pct", float("nan")), 2),
+                       "peggior drawdown testato (%)": round(out["peggior_dd_testato"], 2)},
+            "soglie": out["soglie"], "motivo": out["esito"] + " — " + out["ipotesi"]}
+
+
 register_gate(Gate("G1", "verifiche minime", True, _g1))
 register_gate(Gate("G2", "test dei vicini", True, _g2))
 register_gate(Gate("G3", "costi raddoppiati", True, _non_disponibile("si implementa nel prompt 12.6")))
 register_gate(Gate("G4", "walk-forward", True, _g4))
-register_gate(Gate("G5", "Monte Carlo", True, _non_disponibile("si implementa nel prompt 12.5")))
+register_gate(Gate("G5", "Monte Carlo", True, _g5))
 register_gate(Gate("G6", "finestra bloccata", True, _non_disponibile("si legge nei prompt 13.x, una volta")))
 
 
