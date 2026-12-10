@@ -1,18 +1,14 @@
-# Stato del kit
+# Stato del progetto
 
-Ultimo aggiornamento: 10/12/2026
+| Fase | Stato | File toccati | Test eseguiti | Non verificato |
+|---|---|---|---|---|
+| S · Struttura | completata | CLAUDE.md, requirements.txt, .gitignore, .env.example, config/*.yaml, docs/ARCHITETTURA.md, docs/change_log.md, docs/experiments.csv, scripts/check_install.py, scripts/check_env.py, scripts/show_fingerprint.py, src/tsystem/config/config.py, tests/test_check_env.py, tests/test_smoke.py | `python -m pytest -q` → 30 passed (Linux, Python 3.13); check_install OK; show_fingerprint OK | ambiente virtuale e script su Windows e Mac; check_env su un .env reale |
+| I · Indagine | da fare | | | |
+| S · Strategia | da fare | | | |
+| T · Test | da fare | | | |
+| E · Esecuzione | da fare | | | |
+| M · Monitoraggio | da fare | | | |
+| A · Apprendimento | da fare | | | |
 
-## Fatto
-- Repository creato (privato fino alla prima release).
-- README, licenza d'uso personale, avvertenze, `.gitignore`, `.env.example`.
-
-## Prossimi passi (in ordine, secondo SISTEMA)
-1. **S · Struttura** — cartelle, `CLAUDE.md`, configurazione, primo test automatico.
-2. **I · Indagine** — dati, controlli di qualità, studio degli asset, regimi.
-3. **S · Strategia** — indicatori, segnali (fonte unica), core e satelliti, rischio.
-4. **T · Test** — backtester, costi, metriche, imbuto di validazione.
-5. **E · Esecuzione** — adattatore broker paper, ordini idempotenti, riconciliazione.
-6. **M · Monitoraggio** — registro, avvisi, report, confronto paper/backtest.
-7. **A · Apprendimento** — soglie, panchina, registri delle modifiche e degli esperimenti.
-8. Scanner long/short, pagina di configurazione, interfaccia, avvii con doppio clic.
-9. Prova su Windows e macOS reali, poi prima release.
+## Dopo il kit di base
+Scanner, pagina di configurazione locale, interfaccia, avvio con doppio clic (installa / configura / avvia / test), prova reale su Windows e Mac, prima release.

@@ -1,0 +1,15 @@
+# Strategie del sistema. All'inizio è vuoto: si riempie nei capitoli 8 e 13.
+#
+# Ogni strategia si descrive con una scheda a sette parti:
+#   1. mercato   — su quali strumenti opera
+#   2. setup     — la condizione di contesto che rende possibile un'operazione
+#   3. filtro    — la condizione che esclude i casi da evitare (per esempio il regime)
+#   4. entrata   — quando si entra, decisa alla chiusura ed eseguita all'apertura successiva
+#   5. uscita    — quando si esce
+#   6. stop      — la perdita massima accettata sulla singola operazione
+#   7. dimensione — quanto capitale si impegna
+#
+# core: la componente lenta del conto (rotazione motore/rifugio), capitolo 13.
+# sleeves: i satelliti, strategie brevi e sostituibili, capitoli 8 e 13.
+core:
+sleeves: []

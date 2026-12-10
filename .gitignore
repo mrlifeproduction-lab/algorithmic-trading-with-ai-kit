@@ -3,19 +3,27 @@
 .env.*
 !.env.example
 
-# Dati, stato e registri generati sul computer del lettore
-data/
-logs/
-state/
-reports/
-
-# Python
-__pycache__/
-*.py[cod]
+# Ambiente Python
 .venv/
 venv/
+__pycache__/
+*.pyc
 .pytest_cache/
 *.egg-info/
+
+# Contenuto generato sul computer del lettore (le cartelle restano grazie a .gitkeep)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/operational/*
+!data/operational/.gitkeep
+logs/*
+!logs/.gitkeep
+state/*
+!state/.gitkeep
+reports/*
+!reports/.gitkeep
 
 # Sistema operativo ed editor
 .DS_Store

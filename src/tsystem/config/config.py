@@ -1,0 +1,186 @@
+"""Caricamento, validazione e impronta della configurazione (prompt 4.4).
+
+- load_config: legge i tre file YAML e restituisce un dizionario unico.
+- validate_config: controlla le regole; solleva ConfigError con messaggi in italiano.
+- fingerprint: impronta di riproducibilità (SHA-256, primi 12 caratteri).
+
+Il file .env non viene mai letto da questo modulo.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import platform
+import warnings
+from datetime import date
+from importlib import metadata
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+RADICE = Path(__file__).resolve().parents[3]
+
+
+class ConfigError(ValueError):
+    """Errore di configurazione con messaggio chiaro in italiano."""
+
+
+def _leggi_yaml(percorso: Path) -> dict[str, Any]:
+    """Legge un file YAML e verifica che contenga un dizionario."""
+    if not percorso.exists():
+        raise ConfigError(f"File di configurazione mancante: {percorso}")
+    try:
+        contenuto = yaml.safe_load(percorso.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"Il file {percorso.name} non è uno YAML valido: {exc}") from exc
+    if contenuto is None:
+        return {}
+    if not isinstance(contenuto, dict):
+        raise ConfigError(f"Il file {percorso.name} deve contenere coppie chiave: valore.")
+    return contenuto
+
+
+def load_config(radice: Path | None = None) -> dict[str, Any]:
+    """Carica settings.yaml, risk.yaml e strategies.yaml in un unico dizionario."""
+    radice = radice or RADICE
+    cartella = radice / "config"
+    settings = _leggi_yaml(cartella / "settings.yaml")
+    rischio_rel = (settings.get("risk") or {}).get("config_file", "config/risk.yaml")
+    return {
+        "settings": settings,
+        "risk": _leggi_yaml(radice / rischio_rel),
+        "strategies": _leggi_yaml(cartella / "strategies.yaml"),
+    }
+
+
+def _richiedi(blocco: dict[str, Any], chiave: str, dove: str) -> Any:
+    """Restituisce blocco[chiave] o solleva un errore che dice cosa manca e dove."""
+    if not isinstance(blocco, dict) or chiave not in blocco:
+        raise ConfigError(f"Chiave mancante: «{chiave}» in {dove}.")
+    return blocco[chiave]
+
+
+def _numero(valore: Any, nome: str) -> float:
+    """Verifica che il valore sia un numero (non booleano)."""
+    if isinstance(valore, bool) or not isinstance(valore, (int, float)):
+        raise ConfigError(f"«{nome}» deve essere un numero, trovato: {valore!r}.")
+    return float(valore)
+
+
+def _data(valore: Any, nome: str) -> date:
+    """Converte una data nel formato AAAA-MM-GG."""
+    if isinstance(valore, date):
+        return valore
+    try:
+        return date.fromisoformat(str(valore))
+    except ValueError as exc:
+        raise ConfigError(f"«{nome}» deve essere una data nel formato AAAA-MM-GG, trovato: {valore!r}.") from exc
+
+
+def _lista_ticker(valore: Any, nome: str) -> list[str]:
+    """Verifica che sia una lista non vuota di ticker senza duplicati."""
+    if not isinstance(valore, list) or not valore:
+        raise ConfigError(f"«{nome}» deve essere una lista non vuota di ticker.")
+    puliti = [str(t).strip().upper() for t in valore]
+    if any(not t for t in puliti):
+        raise ConfigError(f"«{nome}» contiene un ticker vuoto.")
+    doppi = sorted({t for t in puliti if puliti.count(t) > 1})
+    if doppi:
+        raise ConfigError(f"«{nome}» contiene ticker duplicati: {', '.join(doppi)}.")
+    return puliti
+
+
+def validate_config(config: dict[str, Any]) -> list[str]:
+    """Valida la configurazione. Solleva ConfigError; restituisce l'elenco degli avvisi."""
+    avvisi: list[str] = []
+    s = config.get("settings") or {}
+    r = config.get("risk") or {}
+
+    progetto = _richiedi(s, "project", "settings.yaml")
+    modo = _richiedi(progetto, "mode", "project")
+    if modo != "paper":
+        raise ConfigError(f"Modalità non consentita: «{modo}». L'unica modalità ammessa è «paper».")
+
+    universo = _richiedi(s, "universe", "settings.yaml")
+    for nome in ("study_tickers", "engine_candidates", "safe_candidates", "sleeve_tickers"):
+        _lista_ticker(_richiedi(universo, nome, "universe"), nome)
+
+    finestre = _richiedi(s, "windows", "settings.yaml")
+    inizio = _data(_richiedi(finestre, "selection_start", "windows"), "selection_start")
+    fine = _data(_richiedi(finestre, "selection_end", "windows"), "selection_end")
+    lock = _data(_richiedi(finestre, "lock_start", "windows"), "lock_start")
+    if not inizio < fine < lock:
+        raise ConfigError("Le date devono rispettare: selection_start < selection_end < lock_start.")
+    mesi_lock = (date.today().year - lock.year) * 12 + (date.today().month - lock.month)
+    if mesi_lock < 12:
+        msg = f"AVVISO: la finestra bloccata copre meno di 12 mesi ({max(mesi_lock, 0)}): risultati poco affidabili."
+        avvisi.append(msg)
+        warnings.warn(msg, stacklevel=2)
+
+    costi = _richiedi(s, "costs", "settings.yaml")
+    for nome, valore in costi.items():
+        if _numero(valore, nome) < 0:
+            raise ConfigError(f"Il costo «{nome}» non può essere negativo.")
+    _richiedi(costi, "cost_per_side_pct", "costs")
+    if _numero(_richiedi(costi, "cost_stress_multiplier", "costs"), "cost_stress_multiplier") < 1:
+        raise ConfigError("«cost_stress_multiplier» deve essere almeno 1.")
+
+    conto = _richiedi(s, "account", "settings.yaml")
+    if _numero(_richiedi(conto, "starting_capital", "account"), "starting_capital") <= 0:
+        raise ConfigError("«starting_capital» deve essere maggiore di zero.")
+
+    alloc = _richiedi(s, "allocation", "settings.yaml")
+    core = _numero(_richiedi(alloc, "core_pct", "allocation"), "core_pct")
+    sat = _numero(_richiedi(alloc, "sleeves_pct", "allocation"), "sleeves_pct")
+    if not (0 <= core <= 100 and 0 <= sat <= 100):
+        raise ConfigError("core_pct e sleeves_pct devono essere tra 0 e 100.")
+    if core + sat != 100:
+        raise ConfigError(f"core_pct + sleeves_pct deve fare 100, trovato {core + sat:g}.")
+    massimo = _richiedi(alloc, "max_sleeves", "allocation")
+    if isinstance(massimo, bool) or not isinstance(massimo, int) or massimo < 1:
+        raise ConfigError("«max_sleeves» deve essere un numero intero maggiore o uguale a 1.")
+
+    if _richiedi(r, "leverage_allowed", "risk.yaml") is not False:
+        raise ConfigError("«leverage_allowed» deve essere false: la leva è vietata.")
+    morbida = _numero(_richiedi(r, "soft_daily_loss_pct", "risk.yaml"), "soft_daily_loss_pct")
+    pausa = _numero(_richiedi(r, "pause_daily_loss_pct", "risk.yaml"), "pause_daily_loss_pct")
+    if morbida >= pausa:
+        raise ConfigError("soft_daily_loss_pct deve essere minore di pause_daily_loss_pct.")
+    for nome in ("max_order_pct", "max_total_exposure_pct"):
+        valore = _numero(_richiedi(r, nome, "risk.yaml"), nome)
+        if not 0 < valore <= 100:
+            raise ConfigError(f"«{nome}» deve essere tra 0 (escluso) e 100.")
+    return avvisi
+
+
+def _versioni_librerie(radice: Path) -> dict[str, str]:
+    """Versioni installate delle librerie elencate in requirements.txt."""
+    req = radice / "requirements.txt"
+    versioni: dict[str, str] = {}
+    if not req.exists():
+        return versioni
+    for riga in req.read_text(encoding="utf-8").splitlines():
+        nome = riga.split("#")[0].strip().split("==")[0].split(">=")[0].strip()
+        if not nome:
+            continue
+        try:
+            versioni[nome] = metadata.version(nome)
+        except metadata.PackageNotFoundError:
+            versioni[nome] = "non installata"
+    return versioni
+
+
+def fingerprint(config: dict[str, Any], radice: Path | None = None) -> str:
+    """Impronta di riproducibilità: configurazione + dati elaborati + versioni. Mai il .env."""
+    radice = radice or RADICE
+    h = hashlib.sha256()
+    h.update(json.dumps(config, sort_keys=True, default=str).encode("utf-8"))
+    cartella_dati = radice / "data" / "processed"
+    if cartella_dati.exists():
+        for file in sorted(p for p in cartella_dati.rglob("*") if p.is_file() and p.name != ".gitkeep"):
+            h.update(str(file.relative_to(radice)).encode("utf-8"))
+            h.update(hashlib.sha256(file.read_bytes()).digest())
+    h.update(platform.python_version().encode("utf-8"))
+    h.update(json.dumps(_versioni_librerie(radice), sort_keys=True).encode("utf-8"))
+    return h.hexdigest()[:12]

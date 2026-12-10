@@ -1,0 +1,48 @@
+# Le mie impostazioni. Tutti i valori sono esempi didattici da adattare.
+project:
+  name: trading-system
+  mode: paper                  # unico valore ammesso: paper
+
+data:
+  provider: yahoo              # fonte dati giornaliera gratuita (non ufficiale)
+  bar_size: 1d                 # barre giornaliere
+  adjusted: true               # prezzi aggiustati per split e dividendi
+
+universe:                      # esempi didattici, non raccomandazioni
+  study_tickers: [SPY, QQQ, IWM, DIA, XLK, XLF, XLY, XLE, XLV, XLU, GLD, TLT, IEF, SHY]
+  engine_candidates: [SPY, QQQ, IWM, DIA]    # candidati per il core (asset "motore")
+  safe_candidates: [GLD, TLT, IEF, SHY]      # candidati rifugio per il core
+  sleeve_tickers: [SPY, QQQ, IWM, DIA, XLK, XLF, XLY, GLD]   # ticker su cui testare i satelliti
+
+windows:                       # date didattiche: scegli le tue rispetto a oggi
+  selection_start: "2021-01-01"   # inizio finestra di selezione (si sceglie e si tara qui)
+  selection_end: "2024-12-31"     # fine finestra di selezione
+  lock_start: "2025-01-01"        # inizio finestra bloccata (si legge una volta sola)
+  # regola pratica: la finestra bloccata dovrebbe durare almeno 12 mesi
+
+costs:
+  cost_per_side_pct: 0.05      # costo per ogni acquisto o vendita, in % (commissioni + slippage), esempio
+  cost_stress_multiplier: 2.0  # test di stress: costi moltiplicati per questo valore
+
+account:
+  starting_capital: 100000     # capitale simulato iniziale, esempio
+  currency: USD
+
+allocation:
+  core_pct: 70                 # quota del conto assegnata al core, esempio
+  sleeves_pct: 30              # quota assegnata ai satelliti; core_pct + sleeves_pct deve fare 100
+  max_sleeves: 3               # numero massimo di satelliti attivi
+
+risk:
+  config_file: config/risk.yaml
+
+execution:
+  market_timezone: America/New_York
+  evening_after_close_minutes: 45   # minuti dalla CHIUSURA del mercato dopo cui gira il ciclo serale (esempio)
+  morning_after_open_minutes: 5     # minuti dall'APERTURA dopo cui gira il controllo mattutino (esempio)
+  # Gli orari si contano dalla chiusura e dall'apertura reali della seduta, non da un'ora fissa:
+  # le mezze giornate e l'ora legale cambierebbero il momento giusto. Il prompt 15.1 usa queste chiavi.
+
+alerts:
+  enabled: false               # gli avvisi si attivano nel capitolo 15
+  channel: messaging

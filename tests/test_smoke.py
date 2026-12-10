@@ -1,0 +1,108 @@
+"""Test di fumo della configurazione (prompt 4.4).
+
+Ogni test lavora su una COPIA della configurazione in una cartella temporanea.
+"""
+from __future__ import annotations
+
+import copy
+import shutil
+import sys
+from pathlib import Path
+from typing import Any, Callable
+
+import pytest
+
+RADICE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RADICE / "src"))
+
+from tsystem.config.config import ConfigError, fingerprint, load_config, validate_config  # noqa: E402
+
+
+@pytest.fixture()
+def base() -> dict[str, Any]:
+    """Configurazione reale del progetto, caricata una volta per test."""
+    return load_config(RADICE)
+
+
+def test_configurazione_del_progetto_valida(base: dict[str, Any]) -> None:
+    validate_config(base)
+
+
+def _modifica(base: dict[str, Any], funzione: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+    cfg = copy.deepcopy(base)
+    funzione(cfg)
+    return cfg
+
+
+CASI_ERRATI: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
+    ("modalita live", lambda c: c["settings"]["project"].update(mode="live")),
+    ("ticker duplicati", lambda c: c["settings"]["universe"].update(study_tickers=["SPY", "SPY"])),
+    ("lista vuota", lambda c: c["settings"]["universe"].update(engine_candidates=[])),
+    ("ticker vuoto", lambda c: c["settings"]["universe"].update(safe_candidates=["GLD", " "])),
+    ("ticker mancanti", lambda c: c["settings"]["universe"].pop("sleeve_tickers")),
+    ("data malformata", lambda c: c["settings"]["windows"].update(selection_start="01/01/2021")),
+    ("date in ordine errato", lambda c: c["settings"]["windows"].update(selection_end="2025-06-01")),
+    ("somma diversa da 100", lambda c: c["settings"]["allocation"].update(core_pct=80)),
+    ("quota fuori intervallo", lambda c: c["settings"]["allocation"].update(core_pct=120, sleeves_pct=-20)),
+    ("max_sleeves non intero", lambda c: c["settings"]["allocation"].update(max_sleeves=1.5)),
+    ("max_sleeves zero", lambda c: c["settings"]["allocation"].update(max_sleeves=0)),
+    ("costo negativo", lambda c: c["settings"]["costs"].update(cost_per_side_pct=-0.1)),
+    ("stress minore di 1", lambda c: c["settings"]["costs"].update(cost_stress_multiplier=0.5)),
+    ("capitale zero", lambda c: c["settings"]["account"].update(starting_capital=0)),
+    ("leva consentita", lambda c: c["risk"].update(leverage_allowed=True)),
+    ("soglie invertite", lambda c: c["risk"].update(soft_daily_loss_pct=6)),
+    ("chiave rischio mancante", lambda c: c["risk"].pop("max_order_pct")),
+    ("blocco mancante", lambda c: c["settings"].pop("costs")),
+]
+
+
+@pytest.mark.parametrize("nome,funzione", CASI_ERRATI, ids=[n for n, _ in CASI_ERRATI])
+def test_configurazioni_errate_rifiutate(base: dict[str, Any], nome: str, funzione: Callable) -> None:
+    with pytest.raises(ConfigError):
+        validate_config(_modifica(base, funzione))
+
+
+def test_finestra_bloccata_corta_da_avviso(base: dict[str, Any]) -> None:
+    from datetime import date
+
+    oggi = date.today()
+    cfg = _modifica(base, lambda c: c["settings"]["windows"].update(
+        selection_start=f"{oggi.year - 5}-01-01",
+        selection_end=f"{oggi.year - 1}-01-01",
+        lock_start=f"{oggi.year}-{oggi.month:02d}-01",
+    ))
+    with pytest.warns(UserWarning, match="AVVISO"):
+        avvisi = validate_config(cfg)
+    assert any("AVVISO" in a for a in avvisi)
+
+
+def _copia_progetto(tmp_path: Path) -> Path:
+    """Copia config e requirements in una cartella temporanea."""
+    shutil.copytree(RADICE / "config", tmp_path / "config")
+    shutil.copy(RADICE / "requirements.txt", tmp_path / "requirements.txt")
+    (tmp_path / "data" / "processed").mkdir(parents=True)
+    return tmp_path
+
+
+def test_impronta_stabile(tmp_path: Path) -> None:
+    radice = _copia_progetto(tmp_path)
+    cfg = load_config(radice)
+    assert fingerprint(cfg, radice) == fingerprint(load_config(radice), radice)
+    assert len(fingerprint(cfg, radice)) == 12
+
+
+def test_impronta_cambia_con_config_e_dati(tmp_path: Path) -> None:
+    radice = _copia_progetto(tmp_path)
+    prima = fingerprint(load_config(radice), radice)
+    cfg = load_config(radice)
+    cfg["settings"]["costs"]["cost_per_side_pct"] = 0.06
+    assert fingerprint(cfg, radice) != prima
+    (radice / "data" / "processed" / "SPY.csv").write_text("date,close\n2024-01-02,1\n", encoding="utf-8")
+    assert fingerprint(load_config(radice), radice) != prima
+
+
+def test_impronta_ignora_env(tmp_path: Path) -> None:
+    radice = _copia_progetto(tmp_path)
+    prima = fingerprint(load_config(radice), radice)
+    (radice / ".env").write_text("BROKER_API_KEY=prova\n", encoding="utf-8")
+    assert fingerprint(load_config(radice), radice) == prima

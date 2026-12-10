@@ -1,0 +1,6 @@
+# Limiti di rischio. TUTTI i valori sono ESEMPI didattici da adattare.
+max_order_pct: 75              # quota massima del conto per un singolo ordine, esempio
+max_total_exposure_pct: 100    # esposizione totale massima, esempio
+soft_daily_loss_pct: 3         # sopra questa perdita giornaliera non si aprono nuovi satelliti, esempio
+pause_daily_loss_pct: 5        # sopra questa perdita giornaliera si crea il file di pausa, esempio
+leverage_allowed: false        # nessuna leva nel sistema di base
