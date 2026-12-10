@@ -30,16 +30,21 @@ def _mancante(x: Any) -> bool:
     return x is None or (isinstance(x, float) and math.isnan(x))
 
 
+def core_params(cfg: dict[str, Any]) -> dict[str, Any]:
+    """Scheda del core da strategies.yaml (engine e safe al primo livello, come nel prompt 8.1)."""
+    core = (cfg.get("strategies") or {}).get("core") or {}
+    return {**(core.get("params") or {}), **{k: v for k, v in core.items() if k != "params"}}
+
+
 def core_weight(core_target_row: pd.Series | dict[str, Any], cfg: dict[str, Any],
                 size_factor: float | None = None) -> dict[str, float]:
     """Peso del core per una data: {ticker: allocation.core_pct / 100} sul motore o sul rifugio.
 
     core_target_row ha «target» ("engine" o "safe") e «valid». Se il target non è valido
     (riscaldamento) il core resta in liquidità: nel dubbio non si opera.
-    I ticker vengono dalla scheda del core (params.engine e params.safe).
+    I ticker vengono dalla scheda del core (engine e safe).
     """
-    core = (cfg.get("strategies") or {}).get("core") or {}
-    params = core.get("params") or {}
+    params = core_params(cfg)
     if not bool(core_target_row.get("valid", False)):
         return {}
     target = core_target_row.get("target")
@@ -47,7 +52,7 @@ def core_weight(core_target_row: pd.Series | dict[str, Any], cfg: dict[str, Any]
         raise ValueError(f"Target del core sconosciuto: {target!r} (attesi 'engine' o 'safe').")
     ticker = params.get(target)
     if not ticker:
-        raise ValueError(f"La scheda del core non indica il ticker '{target}' in params.")
+        raise ValueError(f"La scheda del core non indica il ticker '{target}' (si sceglie nel prompt 13.1).")
     peso = float(cfg["settings"]["allocation"]["core_pct"]) / 100
     if cfg["settings"]["sizing"]["vol_factor_on_core"]:
         if _mancante(size_factor):
@@ -109,7 +114,7 @@ def target_weights(core_target: pd.DataFrame | None,
     # Core
     righe_core: dict[pd.Timestamp, dict[str, float]] = {}
     if core_target is not None:
-        params = ((cfg.get("strategies") or {}).get("core") or {}).get("params") or {}
+        params = core_params(cfg)
         for giorno, riga in core_target.iterrows():
             tic = params.get(riga.get("target"), "")
             righe_core[giorno] = core_weight(riga, cfg, fattore(str(tic).upper(), giorno))

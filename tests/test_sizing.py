@@ -28,8 +28,7 @@ def cfg() -> dict:
     s["allocation"].update({"core_pct": 70, "sleeves_pct": 30, "max_sleeves": 3})
     s["sizing"].update({"vol_factor_on_core": False, "min_order_value": 50})
     c["risk"].update({"max_ticker_pct": 80, "max_risk_per_trade_pct": 0.5})
-    c["strategies"] = {"core": {"id": "core", "state": "attiva",
-                                "params": {"engine": "SPY", "safe": "IEF"}},
+    c["strategies"] = {"core": {"engine": "SPY", "safe": "IEF", "trend_sma": 200, "state": "attiva"},
                        "sleeves": [{"id": "s1", "stop_pct": 5}, {"id": "s2", "stop_pct": 5},
                                    {"id": "s3", "stop_pct": 5}, {"id": "s4", "stop_pct": 5}]}
     return c

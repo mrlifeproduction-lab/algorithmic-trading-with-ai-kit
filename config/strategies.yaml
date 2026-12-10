@@ -11,5 +11,39 @@
 #
 # core: la componente lenta del conto (rotazione motore/rifugio), capitolo 13.
 # sleeves: i satelliti, strategie brevi e sostituibili, capitoli 8 e 13.
+#
+# SCHEDE DI ESEMPIO del libro (capitoli 8 e 9). Sono "candidata" e disattivate (enabled: false):
+# NON operano e NON sono raccomandazioni. Tutti i numeri sono valori di partenza ESEMPIO.
+# Puoi tenerle, modificarle o sostituirle con le tue schede (prompt 8.1).
+
 core:
-sleeves: []
+  engine: null             # ticker del motore: si sceglie nel prompt 13.1
+  safe: null               # ticker del rifugio: si sceglie nel prompt 13.1
+  trend_sma: 200           # ESEMPIO, uguale a regimes.trend_sma
+  trend_buffer_pct: 0.0    # ESEMPIO
+  state: candidata
+
+sleeves:
+  - id: dip_rsi2_esempio
+    type: dip_buy          # acquisto dopo un calo rapido, solo in trend rialzista
+    tickers: []            # vuoto finché non si compila l'abbinamento (prompt 8.2)
+    params:                # valori di partenza ESEMPIO
+      rsi_period: 2
+      entry_below: 10
+      exit_above: 70
+      trend_sma: 200
+      max_hold_days: 10
+    stop_pct: 5            # perdita massima per operazione, in % del prezzo di entrata (ESEMPIO)
+    enabled: false         # resta false fino ai test
+    state: candidata
+
+  - id: breakout_50_20_esempio
+    type: breakout         # acquisto su nuovo massimo a 50 giorni, solo in trend rialzista
+    tickers: []
+    params:                # valori di partenza ESEMPIO
+      breakout_lookback: 50
+      exit_lookback: 20
+      trend_sma: 200
+    stop_pct: 5            # ESEMPIO
+    enabled: false
+    state: candidata

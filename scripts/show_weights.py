@@ -41,13 +41,17 @@ def calcola_pesi(cfg: dict, core, satelliti: list, esempio: bool):
     cfg_calc = copy.deepcopy(cfg)
     u = cfg["settings"]["universe"]
     if esempio:
-        if core is None:
-            cfg_calc["strategies"]["core"] = {"id": "esempio_core", "state": "candidata",
-                                              "params": {"engine": u["engine_candidates"][0],
-                                                         "safe": u["safe_candidates"][0]}}
+        scheda = dict(cfg_calc["strategies"].get("core") or {"state": "candidata", "trend_sma": 200})
+        # in modalità esempio, motore e rifugio non ancora scelti (13.1) = primi candidati dell'universo
+        scheda["engine"] = scheda.get("engine") or u["engine_candidates"][0]
+        scheda["safe"] = scheda.get("safe") or u["safe_candidates"][0]
+        cfg_calc["strategies"]["core"] = scheda
         cfg_calc["strategies"]["sleeves"] = [*(cfg["strategies"].get("sleeves") or []), ESEMPIO_SATELLITE]
     scheda_core = (cfg_calc["strategies"] or {}).get("core")
     schede_sat = [s.info for s in attivi] + ([ESEMPIO_SATELLITE] if esempio else [])
+    if scheda_core is not None and not (scheda_core.get("engine") and scheda_core.get("safe")):
+        print("Nota: il core non ha ancora motore e rifugio (si scelgono nel prompt 13.1): resta in liquidità.")
+        scheda_core = None
     if scheda_core is None and not schede_sat:
         return None
     dati: dict[str, pd.DataFrame] = {}
@@ -59,8 +63,7 @@ def calcola_pesi(cfg: dict, core, satelliti: list, esempio: bool):
 
     ct = None
     if scheda_core is not None:
-        p = scheda_core["params"]
-        ct = core_target(carica(p["engine"]), carica(p["safe"]), cfg_calc)
+        ct = core_target(carica(scheda_core["engine"]), carica(scheda_core["safe"]), cfg_calc)
     segnali = {s["id"]: {t: FUNZIONI_SEGNALE[s["type"]](carica(t), s["params"]) for t in s["tickers"]}
                for s in schede_sat}
     regimi = {t: regime_table(df, cfg) for t, df in dati.items()}
@@ -87,8 +90,8 @@ def main() -> int:
         print(f"ERRORE: {exc}")
         return 1
     if calcolo is None:
-        print("Nessun core e nessun satellite attivo nel registro: tutto il conto resta in liquidità.")
-        print("Scrivi le schede con il prompt 8.1 oppure usa --esempio per vedere il calcolo.")
+        print("Nessuna strategia attiva nel registro (le schede di esempio sono disattivate): tutto in liquidità.")
+        print("Usa --esempio per vedere il calcolo, oppure attiva una strategia dopo i test (capitoli 11-13).")
         return 0
     r, giorno, ct, dati, regimi, schede_sat = calcolo
     print(f"Data: {giorno.date()}   conto di prova: {equity:,.0f}" + ("   (MODALITÀ ESEMPIO)" if args.esempio else ""))
