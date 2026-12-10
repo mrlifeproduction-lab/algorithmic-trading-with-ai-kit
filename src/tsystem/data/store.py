@@ -3,7 +3,7 @@
 - data/processed: copia «di ricerca», pulita e congelata, con impronta SHA-256.
 - data/operational: copia operativa, che il ciclo serale aggiornerà in seguito.
 - load_selection: dati fino a selection_end COMPRESA, mai oltre.
-- load_lock: disabilitata. È una barriera voluta: non va aggirata.
+- load_lock: finestra bloccata, SOLO con un gettone del registro degli accessi (prompt 12.1).
 """
 from __future__ import annotations
 
@@ -105,12 +105,33 @@ def in_selection_mask(df: pd.DataFrame, cfg: dict[str, Any]) -> pd.Series:
     return pd.Series((df.index >= pd.Timestamp(inizio)) & (df.index <= pd.Timestamp(fine)), index=df.index)
 
 
-def load_lock(ticker: str, cfg: dict[str, Any]) -> pd.DataFrame:
-    """Barriera voluta: la finestra bloccata non si legge prima del prompt 12.1."""
-    raise LockNotEnabledError(
-        "L'accesso alla finestra bloccata sarà abilitato dal prompt 12.1, con un contatore degli accessi. "
-        "Non è consentito leggerla prima."
-    )
+def in_lock_mask(df: pd.DataFrame, cfg: dict[str, Any]) -> pd.Series:
+    """Vero per le righe dalla data windows.lock_start in poi (le precedenti sono riscaldamento)."""
+    inizio = pd.Timestamp(str(cfg["settings"]["windows"]["lock_start"]))
+    return pd.Series(df.index >= inizio, index=df.index)
+
+
+def load_lock(ticker: str, cfg: dict[str, Any], token: str | None = None,
+              radice: Path | None = None) -> pd.DataFrame:
+    """Finestra bloccata: dati da (lock_start − warmup_days) alla fine dei dati disponibili.
+
+    Funziona SOLO con un gettone valido e non consumato del registro degli accessi
+    (data/lock_ledger.request_read), una volta per ticker. Usa in_lock_mask per sapere quali
+    righe sono davvero nella finestra. Ogni lettura viene registrata e contata.
+    """
+    from tsystem.data.lock_ledger import LockLedgerError, authorize_ticker
+    if not token:
+        raise LockNotEnabledError(
+            "La finestra bloccata si legge solo con un gettone: scrivi prima scopo e criterio in un file, poi "
+            "chiedi il gettone con lock_ledger.request_read (una sola lettura per decisione).")
+    try:
+        authorize_ticker(cfg, token, ticker, radice)
+    except LockLedgerError as exc:
+        raise LockNotEnabledError(str(exc)) from exc
+    inizio = date.fromisoformat(str(cfg["settings"]["windows"]["lock_start"]))
+    riscaldamento = inizio - timedelta(days=int(cfg["settings"]["data"]["warmup_days"]))
+    df = load_processed(ticker, cfg, radice=radice)
+    return df.loc[df.index >= pd.Timestamp(riscaldamento)].copy()
 
 
 def freeze_to_operational(ticker: str, radice: Path | None = None) -> Path:

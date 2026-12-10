@@ -81,6 +81,10 @@ metrics:                       # metriche (prompt 11.2): valori ESEMPIO
   periods_per_year: 252        # sedute di borsa in un anno; deve coincidere con asset_study.periods_per_year
   risk_free_pct: 0             # rendimento annuo senza rischio usato nello Sharpe, in %
 
+lock:                          # finestra bloccata (prompt 12.1)
+  ledger_path: state/lock_ledger.json   # registro degli accessi: solo aggiunte, una riga per evento
+  require_validated_backtester: true    # nessuna lettura senza collaudo valido
+
 risk:
   config_file: config/risk.yaml
 

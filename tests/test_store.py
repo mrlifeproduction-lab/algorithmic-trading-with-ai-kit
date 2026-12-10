@@ -84,9 +84,24 @@ def test_maschera_di_selezione(tmp_path: Path, cfg: dict) -> None:
     assert m[df.index >= "2021-01-01"].all()
 
 
-def test_finestra_bloccata_sempre_chiusa(cfg: dict) -> None:
-    with pytest.raises(LockNotEnabledError, match="prompt 12.1"):
+def test_finestra_bloccata_senza_gettone(cfg: dict) -> None:
+    # Modificato nel prompt 12.1: prima load_lock era sempre chiusa; ora senza gettone resta chiusa.
+    with pytest.raises(LockNotEnabledError, match="gettone"):
         load_lock("SPY", cfg)
+
+
+def test_finestra_bloccata_con_gettone_una_volta(tmp_path: Path, cfg: dict) -> None:
+    # Modificato nel prompt 12.1: con un gettone valido si legge UNA volta per ticker.
+    from tsystem.data.lock_ledger import request_read
+    cfg["settings"]["lock"].update(ledger_path="state/lock_ledger.json", require_validated_backtester=False)
+    save_processed(sintetica(), "TST", radice=tmp_path)
+    (tmp_path / "criterio.md").write_text("criterio di prova", encoding="utf-8")
+    gettone = request_read(cfg, "prova", "abc", "test", "criterio di prova", "criterio.md", radice=tmp_path)
+    df = load_lock("TST", cfg, gettone, radice=tmp_path)
+    assert df.index.min() >= pd.Timestamp("2022-12-03")      # lock_start − 30 giorni di riscaldamento
+    assert df.index.max() == pd.Timestamp("2023-06-30")
+    with pytest.raises(LockNotEnabledError, match="già stato letto"):
+        load_lock("TST", cfg, gettone, radice=tmp_path)
 
 
 def test_copia_operativa(tmp_path: Path) -> None:

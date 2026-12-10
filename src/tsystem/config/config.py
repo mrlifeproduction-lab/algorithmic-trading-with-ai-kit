@@ -36,6 +36,7 @@ PREDEFINITI: dict[str, dict[str, Any]] = {
     "sizing": {"vol_factor_on_core": False, "min_order_value": 50},
     "backtest": {"whole_shares": True},
     "metrics": {"periods_per_year": 252, "risk_free_pct": 0},
+    "lock": {"ledger_path": "state/lock_ledger.json", "require_validated_backtester": True},
 }
 
 # Valori predefiniti di risk.yaml per le chiavi aggiunte nella fase Strategia.
@@ -145,6 +146,8 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     lock = _data(_richiedi(finestre, "lock_start", "windows"), "lock_start")
     if not inizio < fine < lock:
         raise ConfigError("Le date devono rispettare: selection_start < selection_end < lock_start.")
+    if lock > date.today():
+        raise ConfigError("«lock_start» è nel futuro: la finestra bloccata deve iniziare prima di oggi.")
     mesi_lock = (date.today().year - lock.year) * 12 + (date.today().month - lock.month)
     if mesi_lock < 12:
         msg = f"AVVISO: la finestra bloccata copre meno di 12 mesi ({max(mesi_lock, 0)}): risultati poco affidabili."
@@ -224,6 +227,11 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     pausa = _numero(_richiedi(r, "pause_daily_loss_pct", "risk.yaml"), "pause_daily_loss_pct")
     if morbida >= pausa:
         raise ConfigError("soft_daily_loss_pct deve essere minore di pause_daily_loss_pct.")
+    blocco = s["lock"]
+    if not isinstance(blocco.get("ledger_path"), str) or not blocco["ledger_path"].strip():
+        raise ConfigError("«lock.ledger_path» deve essere un percorso di file.")
+    if not isinstance(blocco.get("require_validated_backtester"), bool):
+        raise ConfigError("«lock.require_validated_backtester» deve essere true oppure false.")
     if not isinstance(s["backtest"]["whole_shares"], bool):
         raise ConfigError("«backtest.whole_shares» deve essere true oppure false.")
     m = s["metrics"]
