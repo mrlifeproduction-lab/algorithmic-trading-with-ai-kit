@@ -110,6 +110,10 @@ montecarlo:                    # Monte Carlo sui trade (prompt 12.5): valori ESE
   max_dd_p95_pct: 30           # 95° percentile del drawdown accettato, in % (valore assoluto)
   min_positive_pct: 70         # % minima di campioni con rendimento finale positivo
 
+stress:                        # stress dei costi (prompt 12.6): valori ESEMPIO decisi in anticipo
+  multipliers: [1, 2, 3, 4, 5] # moltiplicatori dei costi provati
+  gate_multiplier: 2           # moltiplicatore del cancello G3: deve coincidere con costs.cost_stress_multiplier
+
 risk:
   config_file: config/risk.yaml
 

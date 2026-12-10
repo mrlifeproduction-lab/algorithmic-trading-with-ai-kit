@@ -42,6 +42,7 @@ PREDEFINITI: dict[str, dict[str, Any]] = {
     "neighbors": {"step_pct": 20, "steps": [-1, 1], "min_pass_pct": 70, "min_median_ratio_pct": 60},
     "walkforward": {"test_months": 6, "min_segments": 4, "min_trades_per_segment": 3, "min_pass_pct": 60},
     "montecarlo": {"n_runs": 1000, "seed": 12345, "max_dd_p95_pct": 30, "min_positive_pct": 70},
+    "stress": {"multipliers": [1, 2, 3, 4, 5], "gate_multiplier": 2},
 }
 
 # Valori predefiniti di risk.yaml per le chiavi aggiunte nella fase Strategia.
@@ -267,6 +268,18 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     for nome in ("max_dd_p95_pct", "min_positive_pct"):
         if not 0 <= _numero(mc[nome], f"montecarlo.{nome}") <= 100:
             raise ConfigError(f"«montecarlo.{nome}» deve essere una percentuale tra 0 e 100.")
+    st = s["stress"]
+    molt = st["multipliers"]
+    if (not isinstance(molt, list) or len(molt) < 2
+            or any(isinstance(x, bool) or not isinstance(x, (int, float)) or x <= 0 for x in molt)
+            or list(molt) != sorted(set(molt))):
+        raise ConfigError("«stress.multipliers» deve essere un elenco crescente di almeno due numeri positivi "
+                          "diversi, per esempio [1, 2, 3, 4, 5].")
+    soglia = _numero(st["gate_multiplier"], "stress.gate_multiplier")
+    if soglia not in [float(x) for x in molt]:
+        raise ConfigError("«stress.gate_multiplier» deve essere uno dei valori di «stress.multipliers».")
+    if soglia != _numero(s["costs"]["cost_stress_multiplier"], "costs.cost_stress_multiplier"):
+        raise ConfigError("«stress.gate_multiplier» deve coincidere con «costs.cost_stress_multiplier».")
     if not isinstance(s["backtest"]["whole_shares"], bool):
         raise ConfigError("«backtest.whole_shares» deve essere true oppure false.")
     m = s["metrics"]
