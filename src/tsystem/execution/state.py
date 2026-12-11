@@ -1,21 +1,21 @@
-"""File di stato del sistema operativo (prompt 14.2).
+"""State file of the operating system (prompt 14.2).
 
-Il file ``state/state.json`` ricorda ciò che il sistema CREDE di possedere: posizioni per
-componente, stop, ordini in coda, flag «stop attivato» ed equity massima. È un file di testo
-leggibile con il Blocco note.
+The file ``state/state.json`` remembers what the system BELIEVES it holds: positions per
+component, stops, queued orders, «stop triggered» flags and maximum equity. It is a text file
+readable with Notepad.
 
-Regole:
-- scrittura ATOMICA: si scrive su un file temporaneo nella stessa cartella e poi lo si rinomina;
-  un'interruzione a metà lascia intatto il file precedente;
-- prima di sostituirlo, il file precedente viene copiato in ``state.json.bak``;
-- file assente = conto vuoto; file corrotto = errore chiaro e NESSUN ripristino automatico:
-  si guarda e si decide a mano (anche la copia .bak si ripristina solo a mano).
+Rules:
+- ATOMIC write: it is written to a temporary file in the same folder and then renamed;
+  an interruption halfway leaves the previous file intact;
+- before replacing it, the previous file is copied to ``state.json.bak``;
+- missing file = empty account; corrupted file = clear error and NO automatic restore:
+  look at it and decide by hand (the .bak copy too is restored only by hand).
 
-Termini:
-- componente: «core» oppure l'identificativo di un satellite;
-- in_ingresso: ordine d'entrata accodato, esecuzione non ancora confermata;
-- aperta: esecuzione confermata con il prezzo reale;
-- in_uscita: ordine d'uscita accodato.
+Terms:
+- component: «core» or the identifier of a sleeve;
+- entering: entry order queued, fill not yet confirmed;
+- open: fill confirmed with the real price;
+- exiting: exit order queued.
 """
 from __future__ import annotations
 
@@ -27,165 +27,165 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSIONE = 1
-STATI_POSIZIONE: tuple[str, ...] = ("in_ingresso", "aperta", "in_uscita")
-# Stati di un ordine nel registro interno. «da_inviare» = scritto prima dell'invio (write-ahead);
-# «da_ripetere» = invio non riuscito per rete e ordine non trovato presso il broker.
-STATI_ORDINE_INTERNI: tuple[str, ...] = (
-    "da_inviare", "da_ripetere", "nuovo", "accettato", "parzialmente_eseguito", "eseguito",
-    "annullato", "rifiutato", "scaduto",
+SCHEMA_VERSION = 1
+POSITION_STATES: tuple[str, ...] = ("entering", "open", "exiting")
+# States of an order in the internal ledger. «to_send» = written before submission (write-ahead);
+# «to_retry» = submission failed because of the network and order not found at the broker.
+INTERNAL_ORDER_STATES: tuple[str, ...] = (
+    "to_send", "to_retry", "new", "accepted", "partially_filled", "filled",
+    "canceled", "rejected", "expired",
 )
-# Ordini ancora «in volo»: inviati o da inviare, non ancora in uno stato finale.
-STATI_IN_CODA: frozenset[str] = frozenset({"da_inviare", "da_ripetere", "nuovo", "accettato",
-                                           "parzialmente_eseguito"})
+# Orders still «in flight»: sent or to be sent, not yet in a final state.
+QUEUED_STATES: frozenset[str] = frozenset({"to_send", "to_retry", "new", "accepted",
+                                           "partially_filled"})
 
 
 class StateError(ValueError):
-    """File di stato illeggibile o incoerente: si decide a mano, mai in automatico."""
+    """State file unreadable or inconsistent: decided by hand, never automatically."""
 
 
 def empty_state() -> dict[str, Any]:
-    """Stato di un conto vuoto."""
+    """State of an empty account."""
     return {
-        "schema_version": SCHEMA_VERSIONE,
-        "last_evening_run": None,     # data (AAAA-MM-GG) dell'ultimo ciclo serale completato
-        "last_morning_check": None,   # data dell'ultimo controllo mattutino completato
+        "schema_version": SCHEMA_VERSION,
+        "last_evening_run": None,     # date (YYYY-MM-DD) of the last completed evening cycle
+        "last_morning_check": None,   # date of the last completed morning check
         "positions": [],
-        "stop_triggered": [],         # [{"component", "ticker"}]: nessun rientro finché il target non torna a 0
-        "max_equity": None,           # equity massima raggiunta dal conto
-        "pending_orders": [],         # registro degli ordini (write-ahead)
-        "counters": {},               # contatori dei prompt 15.x (blocchi consecutivi, errori)
+        "stop_triggered": [],         # [{"component", "ticker"}]: no re-entry until the target returns to 0
+        "max_equity": None,           # maximum equity reached by the account
+        "pending_orders": [],         # order ledger (write-ahead)
+        "counters": {},               # counters of prompts 15.x (consecutive blocks, errors)
     }
 
 
-def _migrate(stato: dict[str, Any]) -> dict[str, Any]:
-    """Migrazione banale: un file senza versione (0) riceve i campi mancanti con i valori vuoti."""
-    versione = stato.get("schema_version", 0)
-    if versione == SCHEMA_VERSIONE:
-        return stato
-    if versione == 0:
-        nuovo = empty_state()
-        nuovo.update({k: v for k, v in stato.items() if k != "schema_version"})
-        nuovo["schema_version"] = SCHEMA_VERSIONE
-        return nuovo
-    raise StateError(f"Versione del file di stato non riconosciuta: {versione!r} (attesa {SCHEMA_VERSIONE}).")
+def _migrate(state: dict[str, Any]) -> dict[str, Any]:
+    """Trivial migration: a file without version (0) receives the missing fields with empty values."""
+    version = state.get("schema_version", 0)
+    if version == SCHEMA_VERSION:
+        return state
+    if version == 0:
+        new = empty_state()
+        new.update({k: v for k, v in state.items() if k != "schema_version"})
+        new["schema_version"] = SCHEMA_VERSION
+        return new
+    raise StateError(f"State file version not recognised: {version!r} (expected {SCHEMA_VERSION}).")
 
 
-def _intero_non_negativo(valore: Any) -> bool:
-    return isinstance(valore, int) and not isinstance(valore, bool) and valore >= 0
+def _non_negative_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def validate_state(stato: Any) -> dict[str, Any]:
-    """Controlla struttura e coerenza. Solleva StateError con un messaggio in italiano."""
-    if not isinstance(stato, dict):
-        raise StateError("Il file di stato deve contenere un oggetto JSON (coppie chiave: valore).")
-    for chiave, tipo in (("positions", list), ("stop_triggered", list), ("pending_orders", list),
-                         ("counters", dict)):
-        if not isinstance(stato.get(chiave), tipo):
-            raise StateError(f"Campo «{chiave}» mancante o del tipo sbagliato nel file di stato.")
-    if stato.get("schema_version") != SCHEMA_VERSIONE:
-        raise StateError("Versione del file di stato errata.")
-    viste: set[tuple[str, str]] = set()
-    for i, p in enumerate(stato["positions"]):
+def validate_state(state: Any) -> dict[str, Any]:
+    """Checks structure and consistency. Raises StateError with a clear message."""
+    if not isinstance(state, dict):
+        raise StateError("The state file must contain a JSON object (key: value pairs).")
+    for key, kind in (("positions", list), ("stop_triggered", list), ("pending_orders", list),
+                      ("counters", dict)):
+        if not isinstance(state.get(key), kind):
+            raise StateError(f"Field «{key}» missing or of the wrong type in the state file.")
+    if state.get("schema_version") != SCHEMA_VERSION:
+        raise StateError("Wrong state file version.")
+    seen: set[tuple[str, str]] = set()
+    for i, p in enumerate(state["positions"]):
         if not isinstance(p, dict):
-            raise StateError(f"Posizione n. {i + 1} non valida.")
-        for campo in ("component", "ticker", "shares", "status"):
-            if campo not in p:
-                raise StateError(f"Posizione n. {i + 1}: manca il campo «{campo}».")
-        chiave = (str(p["component"]), str(p["ticker"]))
-        if chiave in viste:
-            raise StateError(f"Posizione doppia per {chiave[0]}/{chiave[1]}.")
-        viste.add(chiave)
-        if not _intero_non_negativo(p["shares"]) or p["shares"] == 0:
-            raise StateError(f"Posizione {chiave[0]}/{chiave[1]}: le azioni devono essere un intero positivo.")
-        if p["status"] not in STATI_POSIZIONE:
-            raise StateError(f"Posizione {chiave[0]}/{chiave[1]}: stato «{p['status']}» non valido.")
-        for campo in ("entry_price", "stop_pct", "stop_price"):
-            v = p.get(campo)
+            raise StateError(f"Position no. {i + 1} not valid.")
+        for fld in ("component", "ticker", "shares", "status"):
+            if fld not in p:
+                raise StateError(f"Position no. {i + 1}: the field «{fld}» is missing.")
+        key = (str(p["component"]), str(p["ticker"]))
+        if key in seen:
+            raise StateError(f"Duplicate position for {key[0]}/{key[1]}.")
+        seen.add(key)
+        if not _non_negative_int(p["shares"]) or p["shares"] == 0:
+            raise StateError(f"Position {key[0]}/{key[1]}: the shares must be a positive integer.")
+        if p["status"] not in POSITION_STATES:
+            raise StateError(f"Position {key[0]}/{key[1]}: state «{p['status']}» not valid.")
+        for fld in ("entry_price", "stop_pct", "stop_price"):
+            v = p.get(fld)
             if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0):
-                raise StateError(f"Posizione {chiave[0]}/{chiave[1]}: «{campo}» deve essere positivo o nullo.")
+                raise StateError(f"Position {key[0]}/{key[1]}: «{fld}» must be positive or null.")
     ids: set[str] = set()
-    for i, o in enumerate(stato["pending_orders"]):
+    for i, o in enumerate(state["pending_orders"]):
         if not isinstance(o, dict) or "client_order_id" not in o or "status" not in o:
-            raise StateError(f"Ordine n. {i + 1} del registro non valido (servono client_order_id e status).")
+            raise StateError(f"Order no. {i + 1} of the ledger not valid (client_order_id and status are needed).")
         if o["client_order_id"] in ids:
-            raise StateError(f"Ordine doppio nel registro: {o['client_order_id']}.")
+            raise StateError(f"Duplicate order in the ledger: {o['client_order_id']}.")
         ids.add(o["client_order_id"])
-        if o["status"] not in STATI_ORDINE_INTERNI:
-            raise StateError(f"Ordine {o['client_order_id']}: stato «{o['status']}» non valido.")
-        if "qty" in o and (not _intero_non_negativo(o["qty"]) or o["qty"] == 0):
-            raise StateError(f"Ordine {o['client_order_id']}: quantità non valida.")
-    flag: set[tuple[str, str]] = set()
-    for f in stato["stop_triggered"]:
+        if o["status"] not in INTERNAL_ORDER_STATES:
+            raise StateError(f"Order {o['client_order_id']}: state «{o['status']}» not valid.")
+        if "qty" in o and (not _non_negative_int(o["qty"]) or o["qty"] == 0):
+            raise StateError(f"Order {o['client_order_id']}: quantity not valid.")
+    flags: set[tuple[str, str]] = set()
+    for f in state["stop_triggered"]:
         if not isinstance(f, dict) or "component" not in f or "ticker" not in f:
-            raise StateError("Voce di «stop_triggered» non valida (servono component e ticker).")
+            raise StateError("Entry of «stop_triggered» not valid (component and ticker are needed).")
         k = (str(f["component"]), str(f["ticker"]))
-        if k in flag:
-            raise StateError(f"Flag «stop attivato» doppio per {k[0]}/{k[1]}.")
-        flag.add(k)
-    me = stato.get("max_equity")
+        if k in flags:
+            raise StateError(f"Duplicate «stop triggered» flag for {k[0]}/{k[1]}.")
+        flags.add(k)
+    me = state.get("max_equity")
     if me is not None and (isinstance(me, bool) or not isinstance(me, (int, float)) or me <= 0):
-        raise StateError("«max_equity» deve essere un numero positivo o nullo.")
-    return stato
+        raise StateError("«max_equity» must be a positive number or null.")
+    return state
 
 
-def load_state(percorso: Path) -> dict[str, Any]:
-    """Legge il file di stato. Assente → conto vuoto; corrotto → StateError (nessun ripristino)."""
-    percorso = Path(percorso)
-    if not percorso.exists():
+def load_state(path: Path) -> dict[str, Any]:
+    """Reads the state file. Missing → empty account; corrupted → StateError (no restore)."""
+    path = Path(path)
+    if not path.exists():
         return empty_state()
     try:
-        grezzo = json.loads(percorso.read_text(encoding="utf-8"))
+        raw = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise StateError(f"Il file di stato {percorso.name} è corrotto ({exc}). Nessun ripristino automatico: "
-                         f"aprilo, confrontalo con {percorso.name}.bak e con il broker, e decidi a mano.") from exc
-    if not isinstance(grezzo, dict):
-        raise StateError(f"Il file di stato {percorso.name} non contiene un oggetto JSON.")
-    return validate_state(_migrate(grezzo))
+        raise StateError(f"The state file {path.name} is corrupted ({exc}). No automatic restore: "
+                         f"open it, compare it with {path.name}.bak and with the broker, and decide by hand.") from exc
+    if not isinstance(raw, dict):
+        raise StateError(f"The state file {path.name} does not contain a JSON object.")
+    return validate_state(_migrate(raw))
 
 
-def save_state(stato: dict[str, Any], percorso: Path) -> None:
-    """Scrive lo stato in modo atomico, dopo averlo validato, con copia del precedente in .bak."""
-    percorso = Path(percorso)
-    validate_state(stato)
-    percorso.parent.mkdir(parents=True, exist_ok=True)
-    testo = json.dumps(stato, ensure_ascii=False, indent=2, sort_keys=True, default=str)
-    descrittore, temporaneo = tempfile.mkstemp(prefix=".state-", suffix=".tmp", dir=percorso.parent)
+def save_state(state: dict[str, Any], path: Path) -> None:
+    """Writes the state atomically, after validating it, with a copy of the previous one in .bak."""
+    path = Path(path)
+    validate_state(state)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True, default=str)
+    descriptor, temporary = tempfile.mkstemp(prefix=".state-", suffix=".tmp", dir=path.parent)
     try:
-        with os.fdopen(descrittore, "w", encoding="utf-8") as f:
-            f.write(testo + "\n")
+        with os.fdopen(descriptor, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
             f.flush()
             os.fsync(f.fileno())
-        if percorso.exists():
-            shutil.copy2(percorso, percorso.with_name(percorso.name + ".bak"))
-        os.replace(temporaneo, percorso)
+        if path.exists():
+            shutil.copy2(path, path.with_name(path.name + ".bak"))
+        os.replace(temporary, path)
     except BaseException:
-        if os.path.exists(temporaneo):
-            os.remove(temporaneo)
+        if os.path.exists(temporary):
+            os.remove(temporary)
         raise
 
 
-def find_position(stato: dict[str, Any], componente: str, ticker: str) -> dict[str, Any] | None:
-    """Restituisce la posizione di quel componente e ticker, se esiste."""
-    for p in stato["positions"]:
-        if p["component"] == componente and p["ticker"] == ticker:
+def find_position(state: dict[str, Any], component: str, ticker: str) -> dict[str, Any] | None:
+    """Returns the position of that component and ticker, if it exists."""
+    for p in state["positions"]:
+        if p["component"] == component and p["ticker"] == ticker:
             return p
     return None
 
 
-def find_order(stato: dict[str, Any], client_order_id: str) -> dict[str, Any] | None:
-    """Restituisce la voce del registro ordini con quell'identificativo, se esiste."""
-    for o in stato["pending_orders"]:
+def find_order(state: dict[str, Any], client_order_id: str) -> dict[str, Any] | None:
+    """Returns the entry of the order ledger with that identifier, if it exists."""
+    for o in state["pending_orders"]:
         if o["client_order_id"] == client_order_id:
             return o
     return None
 
 
-def stop_is_triggered(stato: dict[str, Any], componente: str, ticker: str) -> bool:
-    """Vero se uno stop è scattato per quel componente e ticker e il target non è ancora tornato a 0."""
-    return any(f["component"] == componente and f["ticker"] == ticker for f in stato["stop_triggered"])
+def stop_is_triggered(state: dict[str, Any], component: str, ticker: str) -> bool:
+    """True if a stop was triggered for that component and ticker and the target has not yet returned to 0."""
+    return any(f["component"] == component and f["ticker"] == ticker for f in state["stop_triggered"])
 
 
-def copy_state(stato: dict[str, Any]) -> dict[str, Any]:
-    """Copia profonda (per lavorare su una copia senza toccare l'originale)."""
-    return copy.deepcopy(stato)
+def copy_state(state: dict[str, Any]) -> dict[str, Any]:
+    """Deep copy (to work on a copy without touching the original)."""
+    return copy.deepcopy(state)

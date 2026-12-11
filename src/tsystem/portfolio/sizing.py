@@ -1,20 +1,20 @@
-"""Dimensionamento delle posizioni (prompt 10.1): dai segnali ai pesi, dai pesi alle azioni.
+"""Position sizing (prompt 10.1): from signals to weights, from weights to shares.
 
-Un «peso» è la quota del valore del conto investita in un ticker (0,10 = 10%).
-Regole: nessuna leva (somma dei pesi <= 1, il resto è liquidità); quote separate per core e
-satelliti; nei giorni volatili i satelliti si riducono di regimes.volatile_size_factor;
-nessun satellite senza stop.
+A «weight» is the share of the account value invested in a ticker (0.10 = 10%).
+Rules: no leverage (sum of weights <= 1, the rest is cash); separate shares for core and
+sleeves; on volatile days the sleeves are reduced by regimes.volatile_size_factor;
+no sleeve without a stop.
 
-NOTA DI COERENZA: target_weights serve al dimensionamento e agli esempi didattici. La FONTE
-UNICA dei pesi usata da backtest e sistema operativo sarà portfolio/allocation.assemble_components
-seguita da risk/limits.apply_limits (prompt 13.3 e 15.1): non usare target_weights al loro posto.
+CONSISTENCY NOTE: target_weights serves sizing and the teaching examples. The SINGLE
+SOURCE of the weights used by the backtest and the operating system will be portfolio/allocation.assemble_components
+followed by risk/limits.apply_limits (prompts 13.3 and 15.1): do not use target_weights in their place.
 
-ESEMPIO DIDATTICO (numeri inventati, non una raccomandazione). Conto 10.000; satelliti 30%,
-massimo 3 satelliti; stop 5%; perdita massima per operazione 0,5%.
-- Giorno calmo: peso = 0,30 / 3 × 1 × 1,0 = 0,10; tetto = 0,5 / 5 = 0,10 → peso 0,10 → 1.000.
-  Con prezzo 95: azioni = parte intera di 1.000 / 95 = 10 → valore 950.
-- Giorno volatile (fattore 0,5): peso = 0,10 × 0,5 = 0,05 → 500 → 5 azioni a 95 → valore 475.
-Se lo stop fosse 10%, il tetto sarebbe 0,5 / 10 = 0,05: anche nel giorno calmo il peso sarebbe 0,05.
+TEACHING EXAMPLE (made-up numbers, not a recommendation). Account 10,000; sleeves 30%,
+at most 3 sleeves; stop 5%; maximum loss per trade 0.5%.
+- Calm day: weight = 0.30 / 3 × 1 × 1.0 = 0.10; cap = 0.5 / 5 = 0.10 → weight 0.10 → 1,000.
+  With price 95: shares = integer part of 1,000 / 95 = 10 → value 950.
+- Volatile day (factor 0.5): weight = 0.10 × 0.5 = 0.05 → 500 → 5 shares at 95 → value 475.
+If the stop were 10%, the cap would be 0.5 / 10 = 0.05: even on a calm day the weight would be 0.05.
 """
 from __future__ import annotations
 
@@ -23,183 +23,183 @@ from typing import Any
 
 import pandas as pd
 
-AVVISO_PICCOLA = "posizione troppo piccola per questo conto: non viene aperta"
+SMALL_WARNING = "position too small for this account: it is not opened"
 
 
-def _mancante(x: Any) -> bool:
+def _missing(x: Any) -> bool:
     return x is None or (isinstance(x, float) and math.isnan(x))
 
 
 def core_params(cfg: dict[str, Any]) -> dict[str, Any]:
-    """Scheda del core da strategies.yaml (engine e safe al primo livello, come nel prompt 8.1)."""
+    """Card of the core from strategies.yaml (engine and safe at the first level, as in prompt 8.1)."""
     core = (cfg.get("strategies") or {}).get("core") or {}
     return {**(core.get("params") or {}), **{k: v for k, v in core.items() if k != "params"}}
 
 
 def core_weight(core_target_row: pd.Series | dict[str, Any], cfg: dict[str, Any],
                 size_factor: float | None = None) -> dict[str, float]:
-    """Peso del core per una data: {ticker: allocation.core_pct / 100} sul motore o sul rifugio.
+    """Weight of the core for a date: {ticker: allocation.core_pct / 100} on the engine or on the safe asset.
 
-    core_target_row ha «target» ("engine" o "safe") e «valid». Se il target non è valido
-    (riscaldamento) il core resta in liquidità: nel dubbio non si opera.
-    I ticker vengono dalla scheda del core (engine e safe).
+    core_target_row has «target» ("engine" or "safe") and «valid». If the target is not valid
+    (warm-up) the core stays in cash: when in doubt, do not trade.
+    The tickers come from the core card (engine and safe).
     """
     params = core_params(cfg)
     if not bool(core_target_row.get("valid", False)):
         return {}
     target = core_target_row.get("target")
     if target not in ("engine", "safe"):
-        raise ValueError(f"Target del core sconosciuto: {target!r} (attesi 'engine' o 'safe').")
+        raise ValueError(f"Unknown core target: {target!r} (expected 'engine' or 'safe').")
     ticker = params.get(target)
     if not ticker:
-        raise ValueError(f"La scheda del core non indica il ticker '{target}' (si sceglie nel prompt 13.1).")
-    peso = float(cfg["settings"]["allocation"]["core_pct"]) / 100
+        raise ValueError(f"The core card does not give the '{target}' ticker (it is chosen in prompt 13.1).")
+    weight = float(cfg["settings"]["allocation"]["core_pct"]) / 100
     if cfg["settings"]["sizing"]["vol_factor_on_core"]:
-        if _mancante(size_factor):
+        if _missing(size_factor):
             return {}
-        peso *= float(size_factor)
-    return {str(ticker).upper(): peso}
+        weight *= float(size_factor)
+    return {str(ticker).upper(): weight}
 
 
 def sleeve_weight(signal: float, size_factor: float, stop_pct: float | None, cfg: dict[str, Any]) -> float:
-    """Peso di un satellite = (sleeves_pct/100) / max_sleeves × segnale × fattore di volatilità.
+    """Weight of a sleeve = (sleeves_pct/100) / max_sleeves × signal × volatility factor.
 
-    Tetto per perdita massima: peso <= max_risk_per_trade_pct / stop_pct (entrambi in %).
-    Esempio: 0,5 / 5 = 0,10, cioè con uno stop del 5% non si supera il 10% del conto.
-    Stop mancante o zero → errore: nessun satellite senza stop.
-    Fattore di volatilità mancante (regime non ancora noto) → peso 0: nel dubbio non si opera.
+    Cap from the maximum loss: weight <= max_risk_per_trade_pct / stop_pct (both in %).
+    Example: 0.5 / 5 = 0.10, i.e. with a 5% stop no more than 10% of the account.
+    Stop missing or zero → error: no sleeve without a stop.
+    Volatility factor missing (regime not yet known) → weight 0: when in doubt, do not trade.
     """
-    if _mancante(stop_pct) or float(stop_pct) <= 0:
-        raise ValueError("Stop mancante o pari a zero: nessun satellite può operare senza stop (stop_pct).")
-    if _mancante(signal) or _mancante(size_factor):
+    if _missing(stop_pct) or float(stop_pct) <= 0:
+        raise ValueError("Stop missing or equal to zero: no sleeve can trade without a stop (stop_pct).")
+    if _missing(signal) or _missing(size_factor):
         return 0.0
     alloc = cfg["settings"]["allocation"]
     base = (float(alloc["sleeves_pct"]) / 100) / int(alloc["max_sleeves"])
-    peso = base * float(signal) * float(size_factor)
-    tetto = float(cfg["risk"]["max_risk_per_trade_pct"]) / float(stop_pct)
-    return max(0.0, min(peso, tetto))
+    weight = base * float(signal) * float(size_factor)
+    cap = float(cfg["risk"]["max_risk_per_trade_pct"]) / float(stop_pct)
+    return max(0.0, min(weight, cap))
 
 
 def target_weights(core_target: pd.DataFrame | None,
                    sleeve_signals: dict[str, dict[str, pd.DataFrame | pd.Series]],
                    regimes: dict[str, pd.DataFrame],
                    cfg: dict[str, Any]) -> dict[str, Any]:
-    """Pesi per ogni data, separati per componente e aggregati per ticker.
+    """Weights for every date, separated by component and aggregated by ticker.
 
-    sleeve_signals: {id satellite: {ticker: DataFrame con colonna «signal» (o Series)}}.
-    regimes: {ticker: tabella di regime_table con colonna «size_factor»}.
-    Ogni riga usa solo i valori di quella stessa data: nessuna informazione futura.
-    Se un satellite ha più ticker, la sua quota si divide in parti uguali tra i ticker
-    dichiarati (così i satelliti restano dentro allocation.sleeves_pct).
+    sleeve_signals: {sleeve id: {ticker: DataFrame with a «signal» column (or Series)}}.
+    regimes: {ticker: regime_table with a «size_factor» column}.
+    Each row uses only the values of that same date: no future information.
+    If a sleeve has several tickers, its share is split equally among the declared
+    tickers (so the sleeves stay within allocation.sleeves_pct).
 
-    Restituisce {"core": DataFrame date×ticker, "sleeves": {id: DataFrame date×ticker},
-    "aggregate": DataFrame date×ticker, "messaggi": [testi]}.
+    Returns {"core": DataFrame date×ticker, "sleeves": {id: DataFrame date×ticker},
+    "aggregate": DataFrame date×ticker, "messages": [texts]}.
     """
-    messaggi: list[str] = []
-    schede = {s["id"]: s for s in (cfg.get("strategies") or {}).get("sleeves") or []}
-    date = pd.DatetimeIndex([])
+    messages: list[str] = []
+    cards = {s["id"]: s for s in (cfg.get("strategies") or {}).get("sleeves") or []}
+    dates = pd.DatetimeIndex([])
     if core_target is not None:
-        date = date.union(core_target.index)
+        dates = dates.union(core_target.index)
     for per_ticker in sleeve_signals.values():
-        for serie in per_ticker.values():
-            date = date.union(serie.index)
+        for series in per_ticker.values():
+            dates = dates.union(series.index)
 
-    def fattore(ticker: str, giorno: pd.Timestamp) -> float | None:
+    def factor(ticker: str, day: pd.Timestamp) -> float | None:
         tab = regimes.get(ticker)
-        if tab is None or giorno not in tab.index:
+        if tab is None or day not in tab.index:
             return None
-        v = tab.at[giorno, "size_factor"]
+        v = tab.at[day, "size_factor"]
         return None if pd.isna(v) else float(v)
 
     # Core
-    righe_core: dict[pd.Timestamp, dict[str, float]] = {}
+    core_rows: dict[pd.Timestamp, dict[str, float]] = {}
     if core_target is not None:
         params = core_params(cfg)
-        for giorno, riga in core_target.iterrows():
-            tic = params.get(riga.get("target"), "")
-            righe_core[giorno] = core_weight(riga, cfg, fattore(str(tic).upper(), giorno))
-    colonne_core: list[str] = []
+        for day, row in core_target.iterrows():
+            tic = params.get(row.get("target"), "")
+            core_rows[day] = core_weight(row, cfg, factor(str(tic).upper(), day))
+    core_columns: list[str] = []
     if core_target is not None:
-        colonne_core = [str(params[k]).upper() for k in ("engine", "safe") if params.get(k)]
-    # colonne fisse (motore e rifugio sempre presenti): l'output non dipende da quali date esistono
-    core = (pd.DataFrame.from_dict(righe_core, orient="index")
-            .reindex(index=date, columns=colonne_core).fillna(0.0))
+        core_columns = [str(params[k]).upper() for k in ("engine", "safe") if params.get(k)]
+    # fixed columns (engine and safe always present): the output does not depend on which dates exist
+    core = (pd.DataFrame.from_dict(core_rows, orient="index")
+            .reindex(index=dates, columns=core_columns).fillna(0.0))
 
-    # Satelliti
+    # Sleeves
     sleeves: dict[str, pd.DataFrame] = {}
     for ident, per_ticker in sleeve_signals.items():
-        stop = (schede.get(ident) or {}).get("stop_pct")
-        quota = 1 / max(1, len(per_ticker))
-        colonne = {}
-        for ticker, serie in per_ticker.items():
-            segnale = serie["signal"] if isinstance(serie, pd.DataFrame) else serie
-            colonne[ticker.upper()] = pd.Series(
-                [sleeve_weight(segnale.get(g, math.nan) if g in segnale.index else math.nan,
-                               fattore(ticker.upper(), g), stop, cfg) * quota for g in date], index=date)
-        sleeves[ident] = pd.DataFrame(colonne, index=date).fillna(0.0)
+        stop = (cards.get(ident) or {}).get("stop_pct")
+        share = 1 / max(1, len(per_ticker))
+        columns = {}
+        for ticker, series in per_ticker.items():
+            signal = series["signal"] if isinstance(series, pd.DataFrame) else series
+            columns[ticker.upper()] = pd.Series(
+                [sleeve_weight(signal.get(g, math.nan) if g in signal.index else math.nan,
+                               factor(ticker.upper(), g), stop, cfg) * share for g in dates], index=dates)
+        sleeves[ident] = pd.DataFrame(columns, index=dates).fillna(0.0)
 
-    componenti = [core, *sleeves.values()]
-    ticker_tutti = sorted({c for comp in componenti for c in comp.columns})
-    componenti = [c.reindex(columns=ticker_tutti, fill_value=0.0) for c in componenti]
-    if not ticker_tutti or len(date) == 0:
-        vuoto = pd.DataFrame(index=date)
-        return {"core": vuoto, "sleeves": {k: vuoto for k in sleeves}, "aggregate": vuoto, "messaggi": messaggi}
+    components = [core, *sleeves.values()]
+    all_tickers = sorted({c for comp in components for c in comp.columns})
+    components = [c.reindex(columns=all_tickers, fill_value=0.0) for c in components]
+    if not all_tickers or len(dates) == 0:
+        empty = pd.DataFrame(index=dates)
+        return {"core": empty, "sleeves": {k: empty for k in sleeves}, "aggregate": empty, "messages": messages}
 
-    # Ticker condivisi: i pesi si sommano
-    presenti = sum((c > 0).astype(int) for c in componenti)
-    for ticker in ticker_tutti:
-        n = int((presenti[ticker] > 1).sum())
+    # Shared tickers: the weights add up
+    present = sum((c > 0).astype(int) for c in components)
+    for ticker in all_tickers:
+        n = int((present[ticker] > 1).sum())
         if n:
-            messaggi.append(f"{ticker}: presente in più componenti in {n} date; i pesi si sommano.")
+            messages.append(f"{ticker}: present in several components on {n} dates; the weights add up.")
 
-    # Tetto per ticker: riduce in proporzione le componenti di quel ticker
-    tetto = float(cfg["risk"]["max_ticker_pct"]) / 100
-    aggregato = sum(componenti)
-    riduzione_t = (tetto / aggregato.where(aggregato > tetto)).fillna(1.0)
-    if (riduzione_t < 1).any().any():
-        n = int((riduzione_t < 1).any(axis=1).sum())
-        messaggi.append(f"Tetto per ticker ({tetto:.0%}) applicato in {n} date.")
-    componenti = [c * riduzione_t for c in componenti]
+    # Cap per ticker: reduces proportionally the components of that ticker
+    cap = float(cfg["risk"]["max_ticker_pct"]) / 100
+    aggregate = sum(components)
+    ticker_cut = (cap / aggregate.where(aggregate > cap)).fillna(1.0)
+    if (ticker_cut < 1).any().any():
+        n = int((ticker_cut < 1).any(axis=1).sum())
+        messages.append(f"Cap per ticker ({cap:.0%}) applied on {n} dates.")
+    components = [c * ticker_cut for c in components]
 
-    # Nessuna leva: somma complessiva <= 1
-    totale = sum(componenti).sum(axis=1)
-    riduzione = (1 / totale.where(totale > 1)).fillna(1.0)
-    if (riduzione < 1).any():
-        messaggi.append(f"Somma dei pesi oltre 1 in {int((riduzione < 1).sum())} date: ridotto tutto in proporzione.")
-    componenti = [c.mul(riduzione, axis=0) for c in componenti]
+    # No leverage: overall sum <= 1
+    total = sum(components).sum(axis=1)
+    cut = (1 / total.where(total > 1)).fillna(1.0)
+    if (cut < 1).any():
+        messages.append(f"Sum of weights above 1 on {int((cut < 1).sum())} dates: everything reduced proportionally.")
+    components = [c.mul(cut, axis=0) for c in components]
 
-    core_f, *sleeves_f = componenti
+    core_f, *sleeves_f = components
     return {"core": core_f, "sleeves": dict(zip(sleeves.keys(), sleeves_f)),
-            "aggregate": sum(componenti), "messaggi": messaggi}
+            "aggregate": sum(components), "messages": messages}
 
 
 def to_shares(weights: dict[str, float] | pd.Series, prices: dict[str, float] | pd.Series,
               equity: float, cfg: dict[str, Any]) -> pd.DataFrame:
-    """Azioni INTERE = parte intera di (peso × equity / prezzo). Gli ordini non si arrotondano per eccesso.
+    """WHOLE shares = integer part of (weight × equity / price). Orders are never rounded up.
 
-    Restituisce una riga per ticker (peso, prezzo, azioni, valore, avviso); la liquidità
-    residua è in `attrs["liquidita"]`.
+    Returns one row per ticker (weight, price, shares, value, warning); the remaining
+    cash is in `attrs["cash"]`.
     """
     if equity is None or float(equity) <= 0:
-        raise ValueError("Il valore del conto (equity) deve essere positivo.")
-    minimo = float(cfg["settings"]["sizing"]["min_order_value"])
-    righe = []
-    for ticker, peso in dict(weights).items():
-        peso = float(peso)
-        if peso < 0:
-            raise ValueError(f"{ticker}: peso negativo ({peso}); il sistema non apre posizioni corte.")
-        if peso == 0:
+        raise ValueError("The account value (equity) must be positive.")
+    minimum = float(cfg["settings"]["sizing"]["min_order_value"])
+    rows = []
+    for ticker, weight in dict(weights).items():
+        weight = float(weight)
+        if weight < 0:
+            raise ValueError(f"{ticker}: negative weight ({weight}); the system does not open short positions.")
+        if weight == 0:
             continue
-        prezzo = dict(prices).get(ticker)
-        if _mancante(prezzo) or float(prezzo) <= 0:
-            raise ValueError(f"{ticker}: prezzo mancante o non valido; nel dubbio non si calcolano azioni.")
-        azioni = math.floor(peso * float(equity) / float(prezzo))
-        valore = azioni * float(prezzo)
-        avviso = ""
-        if azioni == 0 or valore < minimo:
-            avviso, azioni, valore = AVVISO_PICCOLA, 0, 0.0
-        righe.append({"ticker": ticker, "peso": peso, "prezzo": float(prezzo), "azioni": azioni,
-                      "valore": valore, "avviso": avviso})
-    tabella = pd.DataFrame(righe, columns=["ticker", "peso", "prezzo", "azioni", "valore", "avviso"])
-    tabella.attrs["liquidita"] = float(equity) - float(tabella["valore"].sum())
-    return tabella
+        price = dict(prices).get(ticker)
+        if _missing(price) or float(price) <= 0:
+            raise ValueError(f"{ticker}: price missing or not valid; when in doubt no shares are computed.")
+        shares = math.floor(weight * float(equity) / float(price))
+        value = shares * float(price)
+        warning = ""
+        if shares == 0 or value < minimum:
+            warning, shares, value = SMALL_WARNING, 0, 0.0
+        rows.append({"ticker": ticker, "weight": weight, "price": float(price), "shares": shares,
+                     "value": value, "warning": warning})
+    table = pd.DataFrame(rows, columns=["ticker", "weight", "price", "shares", "value", "warning"])
+    table.attrs["cash"] = float(equity) - float(table["value"].sum())
+    return table

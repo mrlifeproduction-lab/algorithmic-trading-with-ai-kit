@@ -1,7 +1,7 @@
-# Registro delle modifiche
+# Change log
 
-Ogni modifica a una regola di strategia, a un parametro o a un limite di rischio si registra qui
-**prima** di applicarla, insieme al test completo che la sostiene (capitolo 17).
+Every change to a strategy rule, a parameter or a risk limit is recorded here
+**before** it is applied, together with the complete test that supports it (chapter 17).
 
-| Data | Cosa cambia | Perché | Test a supporto |
+| Date | What changes | Why | Supporting test |
 |---|---|---|---|

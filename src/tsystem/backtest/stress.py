@@ -1,19 +1,19 @@
-"""Stress dei costi e costo di pareggio (prompt 12.6, cancello G3).
+"""Cost stress and break-even cost (prompt 12.6, gate G3).
 
-Nella realtà lo slippage (differenza tra prezzo atteso e prezzo ottenuto) è più alto nei giorni
-agitati e i costi cambiano nel tempo. Una strategia che vive di pochi centesimi per operazione
-sparisce con costi appena più alti. Qui si ripete il backtest con i costi moltiplicati per ciascun
-valore di stress.multipliers e si misura quanto margine c'è.
+In reality slippage (difference between expected price and price obtained) is higher on hectic
+days and costs change over time. A strategy that lives on a few cents per trade disappears with
+slightly higher costs. Here the backtest is repeated with costs multiplied by each value of
+stress.multipliers and the margin is measured.
 
-COSTO DI PAREGGIO: il moltiplicatore a cui il rendimento netto diventa zero, trovato per
-INTERPOLAZIONE LINEARE tra i due moltiplicatori consecutivi in cui il segno cambia (è
-un'approssimazione: tra due punti la curva non è esattamente una retta). Se il rendimento resta
-positivo fino al massimo testato: «oltre il massimo testato». Si traduce anche in costo per lato:
-costs.cost_per_side_pct × moltiplicatore.
+BREAK-EVEN COST: the multiplier at which the net return becomes zero, found by
+LINEAR INTERPOLATION between the two consecutive multipliers where the sign changes (it is
+an approximation: between two points the curve is not exactly a straight line). If the return stays
+positive up to the maximum tested: «beyond the maximum tested». It is also translated into cost per side:
+costs.cost_per_side_pct × multiplier.
 
-G3: superato se, con stress.gate_multiplier, rendimento netto positivo E profit factor > 1 (senza
-perdite e con rendimento positivo vale come > 1) E numero di trade uguale a quello con costi
-normali (i costi non devono cambiare i segnali).
+G3: passed if, with stress.gate_multiplier, net return positive AND profit factor > 1 (with no
+losses and positive return it counts as > 1) AND number of trades equal to that with normal
+costs (costs must not change the signals).
 """
 from __future__ import annotations
 
@@ -21,63 +21,64 @@ from typing import Any, Callable
 
 import pandas as pd
 
-from tsystem.backtest.collaudo import require_validated_backtester
-from tsystem.backtest.metrics import calcolabile, profit_factor, return_over_drawdown, total_return
-from tsystem.backtest.validation import _scheda, strategy_backtest
+from tsystem.backtest.acceptance import require_validated_backtester
+from tsystem.backtest.metrics import computable, profit_factor, return_over_drawdown, total_return
+from tsystem.backtest.validation import _card, strategy_backtest
 from tsystem.learning.experiment_log import log_experiment
 
 
-def break_even(tabella: pd.DataFrame) -> float | str:
-    """Moltiplicatore di pareggio per interpolazione lineare, oppure un testo che spiega perché manca."""
-    m = tabella["moltiplicatore"].astype(float).tolist()
-    r = tabella["rendimento_netto_pct"].astype(float).tolist()
+def break_even(table: pd.DataFrame) -> float | str:
+    """Break-even multiplier by linear interpolation, or a text explaining why it is missing."""
+    m = table["multiplier"].astype(float).tolist()
+    r = table["net_return_pct"].astype(float).tolist()
     if r[0] <= 0:
-        return f"rendimento non positivo già con ×{m[0]:g}"
+        return f"return not positive already at ×{m[0]:g}"
     for (m0, r0), (m1, r1) in zip(zip(m, r), zip(m[1:], r[1:])):
         if r0 > 0 >= r1:
             return m0 + (m1 - m0) * r0 / (r0 - r1)
-    return "oltre il massimo testato"
+    return "beyond the maximum tested"
 
 
 def cost_stress_test(strategy: Any, cfg: dict[str, Any], data: dict[str, pd.DataFrame],
-                     signal_functions: dict[str, Callable] | None = None, radice=None,
+                     signal_functions: dict[str, Callable] | None = None, root=None,
                      log: bool = True) -> dict[str, Any]:
-    """Backtest per ogni moltiplicatore dei costi, costo di pareggio ed esito di G3."""
-    require_validated_backtester(radice)
+    """Backtest for every cost multiplier, break-even cost and outcome of G3."""
+    require_validated_backtester(root)
     st = cfg["settings"]["stress"]
-    costo = float(cfg["settings"]["costs"]["cost_per_side_pct"])
+    cost = float(cfg["settings"]["costs"]["cost_per_side_pct"])
     ppy = int(cfg["settings"]["metrics"]["periods_per_year"])
-    scheda = _scheda(strategy)
-    righe = []
-    for molt in st["multipliers"]:
-        r = strategy_backtest(scheda, cfg, data, cost_multiplier=float(molt), signal_functions=signal_functions)
+    card = _card(strategy)
+    rows = []
+    for mult in st["multipliers"]:
+        r = strategy_backtest(card, cfg, data, cost_multiplier=float(mult), signal_functions=signal_functions)
         pf = profit_factor(r.trades)
-        rend = total_return(r.equity, r.initial_capital)
+        ret = total_return(r.equity, r.initial_capital)
         rdd = return_over_drawdown(r.equity, ppy, r.initial_capital)
-        pf_ok = (calcolabile(pf) and pf > 1) or (not calcolabile(pf) and pf.motivo == "nessuna perdita" and rend > 0)
-        righe.append({"moltiplicatore": float(molt), "costo_per_lato_pct": costo * float(molt),
-                      "costi_totali": float(r.total_costs), "rendimento_netto_pct": float(rend),
-                      "profit_factor": float(pf) if calcolabile(pf) else str(pf), "pf_maggiore_di_1": pf_ok,
-                      "rendimento_drawdown": float(rdd) if calcolabile(rdd) else str(rdd), "trade": len(r.trades)})
+        pf_ok = (computable(pf) and pf > 1) or (not computable(pf) and pf.reason == "no losses" and ret > 0)
+        rows.append({"multiplier": float(mult), "cost_per_side_pct": cost * float(mult),
+                     "total_costs": float(r.total_costs), "net_return_pct": float(ret),
+                     "profit_factor": float(pf) if computable(pf) else str(pf), "pf_above_1": pf_ok,
+                     "return_drawdown": float(rdd) if computable(rdd) else str(rdd), "trades": len(r.trades)})
         if log:
-            log_experiment(cfg, f"{scheda['id']}:stress", "selezione", f"costi ×{molt:g}", "eseguito",
-                           f"{len(r.trades)} trade; rendimento netto {float(rend):.3f}%", radice=radice)
-    tabella = pd.DataFrame(righe)
-    pareggio = break_even(tabella)
-    riga = tabella[tabella["moltiplicatore"] == float(st["gate_multiplier"])].iloc[0]
-    trade_base = int(tabella.iloc[0]["trade"])
-    stessi_trade = bool((tabella["trade"] == trade_base).all())
-    motivi = []
-    if not riga["rendimento_netto_pct"] > 0:
-        motivi.append("rendimento netto non positivo")
-    if not riga["pf_maggiore_di_1"]:
-        motivi.append("profit factor non maggiore di 1")
-    if int(riga["trade"]) != trade_base:
-        motivi.append("il numero di trade cambia con i costi")
-    esito = "superato" if not motivi else "non superato"
-    return {"strategia": scheda["id"], "esito": esito, "tabella": tabella,
-            "pareggio_moltiplicatore": pareggio,
-            "pareggio_costo_per_lato_pct": pareggio * costo if isinstance(pareggio, float) else pareggio,
-            "stessi_trade": stessi_trade, "motivo": "; ".join(motivi) or f"superato con costi ×{st['gate_multiplier']:g}",
-            "soglie": {"gate_multiplier": st["gate_multiplier"], "cost_per_side_pct": costo},
-            "nota": "Il costo di pareggio è un'approssimazione per interpolazione lineare."}
+            log_experiment(cfg, f"{card['id']}:stress", "selection", f"costs ×{mult:g}", "done",
+                           f"{len(r.trades)} trades; net return {float(ret):.3f}%", root=root)
+    table = pd.DataFrame(rows)
+    breakeven = break_even(table)
+    row = table[table["multiplier"] == float(st["gate_multiplier"])].iloc[0]
+    base_trades = int(table.iloc[0]["trades"])
+    same_trades = bool((table["trades"] == base_trades).all())
+    reasons = []
+    if not row["net_return_pct"] > 0:
+        reasons.append("net return not positive")
+    if not row["pf_above_1"]:
+        reasons.append("profit factor not above 1")
+    if int(row["trades"]) != base_trades:
+        reasons.append("the number of trades changes with costs")
+    outcome = "passed" if not reasons else "failed"
+    return {"strategy": card["id"], "outcome": outcome, "table": table,
+            "breakeven_multiplier": breakeven,
+            "breakeven_cost_per_side_pct": breakeven * cost if isinstance(breakeven, float) else breakeven,
+            "same_trades": same_trades,
+            "reason": "; ".join(reasons) or f"passed with costs ×{st['gate_multiplier']:g}",
+            "thresholds": {"gate_multiplier": st["gate_multiplier"], "cost_per_side_pct": cost},
+            "note": "The break-even cost is an approximation by linear interpolation."}

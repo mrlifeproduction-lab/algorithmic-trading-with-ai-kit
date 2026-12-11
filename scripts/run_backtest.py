@@ -1,110 +1,104 @@
-"""Backtest dei componenti attivi sulla finestra di selezione (prompt 11.1).
+"""Backtest of the active components on the selection window (prompt 11.1).
 
-Uso:  python scripts/run_backtest.py [--esempio]
-Componenti: il core (se ha engine e safe) e i satelliti con enabled: true. Se mancano tutti,
-si procede dal prompt 13.1 (ricerca del core). --esempio usa il core e il satellite di esempio
-del libro (valori ESEMPIO). I dati del riscaldamento servono solo ai segnali: il conto parte dal
-primo giorno della finestra di selezione.
-Salva reports/backtest_equity.csv, reports/backtest_trades.csv e reports/backtest_metrics.csv,
-stampa la tabella delle metriche (prompt 11.2) e aggiunge una riga a docs/experiments.csv.
-ATTENZIONE: finché il collaudo (prompt 11.3) non è superato, questi numeri non sono affidabili.
+Usage:  python scripts/run_backtest.py [--example]
+Components: the core (if it has engine and safe asset) and the sleeves with enabled: true. If all are
+missing, continue from prompt 13.1 (core search). --example uses the book's example core and sleeve
+(EXAMPLE values). The warm-up data serve only the signals: the account starts on the
+first day of the selection window.
+Saves reports/backtest_equity.csv, reports/backtest_trades.csv and reports/backtest_metrics.csv,
+prints the metrics table (prompt 11.2) and adds a row to docs/experiments.csv.
+WARNING: until the acceptance test (prompt 11.3) is passed, these numbers are not reliable.
 """
 from __future__ import annotations
 
 import argparse
-import csv
 import sys
-from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 
-RADICE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(RADICE / "src"))
-sys.path.insert(0, str(RADICE / "scripts"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
 
-from show_weights import calcola_pesi  # noqa: E402
+from show_weights import compute_weights  # noqa: E402
 from tsystem.backtest.engine import Component, run_backtest  # noqa: E402
 from tsystem.backtest.metrics import metrics_table  # noqa: E402
-from tsystem.config.config import ConfigError, fingerprint, load_config, validate_config  # noqa: E402
+from tsystem.config.config import ConfigError, load_config, validate_config  # noqa: E402
 from tsystem.data.store import DataIntegrityError, in_selection_mask  # noqa: E402
+from tsystem.learning.experiment_log import log_experiment  # noqa: E402
 from tsystem.strategies.registry import RegistryError, load_strategies  # noqa: E402
 
 
-def esegui(cfg: dict, esempio: bool):
-    """Costruisce i componenti e lancia il backtest. Restituisce (risultato, componenti) o None."""
-    core, satelliti = load_strategies(cfg)
-    calcolo = calcola_pesi(cfg, core, satelliti, esempio)
-    if calcolo is None:
+def run_components(cfg: dict, example: bool):
+    """Builds the components and runs the backtest. Returns (result, components) or None."""
+    core, sleeves = load_strategies(cfg)
+    calc = compute_weights(cfg, core, sleeves, example)
+    if calc is None:
         return None
-    r, _, ct, dati, _, schede_sat = calcolo
-    componenti = []
+    r, _, ct, data, _, sleeve_cards = calc
+    components = []
     if ct is not None:
-        componenti.append(Component("core", r["core"], None))
-    stop = {s["id"]: s.get("stop_pct") for s in schede_sat}
-    for ident, pesi in r["sleeves"].items():
-        componenti.append(Component(ident, pesi, stop[ident]))
-    tickers = {t for c in componenti for t in c.weights.columns}
-    riferimento = dati[sorted(tickers)[0]]
-    maschera = in_selection_mask(riferimento, cfg)
-    inizio, fine = riferimento.index[maschera][0], riferimento.index[maschera][-1]
-    risultato = run_backtest(componenti, {t: dati[t] for t in tickers}, cfg, start=inizio, end=fine)
-    return risultato, componenti
+        components.append(Component("core", r["core"], None))
+    stop = {s["id"]: s.get("stop_pct") for s in sleeve_cards}
+    for ident, weights in r["sleeves"].items():
+        components.append(Component(ident, weights, stop[ident]))
+    tickers = {t for c in components for t in c.weights.columns}
+    reference = data[sorted(tickers)[0]]
+    mask = in_selection_mask(reference, cfg)
+    start, end = reference.index[mask][0], reference.index[mask][-1]
+    result = run_backtest(components, {t: data[t] for t in tickers}, cfg, start=start, end=end)
+    return result, components
 
 
-def registra_tentativo(cfg: dict, esempio: bool, n_trade: int) -> None:
-    """Aggiunge una riga a docs/experiments.csv: anche un backtest è un tentativo."""
-    percorso = RADICE / "docs" / "experiments.csv"
-    with percorso.open(encoding="utf-8") as f:
-        nuovo_id = len(list(csv.reader(f)))
-    costi = cfg["settings"]["costs"]["cost_per_side_pct"]
-    with percorso.open("a", encoding="utf-8", newline="") as f:
-        csv.writer(f).writerow([nuovo_id, datetime.now().isoformat(timespec="seconds"),
-                                "backtest dei componenti attivi" + (" (esempio)" if esempio else ""), "selezione",
-                                f"costo per lato {costi}%", fingerprint(cfg, RADICE), "eseguito", f"{n_trade} trade"])
+def log_trial(cfg: dict, example: bool, n_trades: int) -> None:
+    """Adds a row to docs/experiments.csv: a backtest is a trial too."""
+    costs = cfg["settings"]["costs"]["cost_per_side_pct"]
+    log_experiment(cfg, "backtest of the active components" + (" (example)" if example else ""), "selection",
+                   f"cost per side {costs}%", "run", f"{n_trades} trades", root=ROOT)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Backtest sulla finestra di selezione")
-    parser.add_argument("--esempio", action="store_true", help="usa core e satellite di esempio")
+    parser = argparse.ArgumentParser(description="Backtest on the selection window")
+    parser.add_argument("--example", action="store_true", help="uses the example core and sleeve")
     args = parser.parse_args()
     try:
-        cfg = load_config(RADICE)
+        cfg = load_config(ROOT)
         validate_config(cfg)
-        esito = esegui(cfg, args.esempio)
+        outcome = run_components(cfg, args.example)
     except (ConfigError, RegistryError, FileNotFoundError, DataIntegrityError, KeyError, ValueError) as exc:
-        print(f"ERRORE: {exc}")
+        print(f"ERROR: {exc}")
         return 1
-    if esito is None:
-        print("Nessun componente da simulare: il core non ha ancora motore e rifugio e nessun satellite è attivo.")
-        print("Si procede dal prompt 13.1 (ricerca del core). Per vedere il motore in azione: --esempio.")
+    if outcome is None:
+        print("No component to simulate: the core has no engine and safe asset yet and no sleeve is active.")
+        print("Continue from prompt 13.1 (core search). To see the engine in action: --example.")
         return 0
-    r, componenti = esito
-    cartella = RADICE / "reports"
-    cartella.mkdir(exist_ok=True)
-    pd.DataFrame({"equity": r.equity, "liquidita": r.cash}).to_csv(cartella / "backtest_equity.csv")
-    r.trades.to_csv(cartella / "backtest_trades.csv", index=False)
-    tabella = metrics_table(r, cfg)
-    tabella.to_csv(cartella / "backtest_metrics.csv", index=False)
-    registra_tentativo(cfg, args.esempio, len(r.trades))
-    print(f"Componenti: {', '.join(c.id for c in componenti)}" + ("   (MODALITÀ ESEMPIO)" if args.esempio else ""))
-    print(f"Periodo: {r.equity.index[0].date()} → {r.equity.index[-1].date()}   giorni: {len(r.equity)}")
-    print(f"Trade: {len(r.trades)}   costi totali: {r.total_costs:,.2f}   ordini pendenti: {len(r.pending_orders)}")
+    r, components = outcome
+    folder = ROOT / "reports"
+    folder.mkdir(exist_ok=True)
+    pd.DataFrame({"equity": r.equity, "cash": r.cash}).to_csv(folder / "backtest_equity.csv")
+    r.trades.to_csv(folder / "backtest_trades.csv", index=False)
+    table = metrics_table(r, cfg)
+    table.to_csv(folder / "backtest_metrics.csv", index=False)
+    log_trial(cfg, args.example, len(r.trades))
+    print(f"Components: {', '.join(c.id for c in components)}" + ("   (EXAMPLE MODE)" if args.example else ""))
+    print(f"Period: {r.equity.index[0].date()} → {r.equity.index[-1].date()}   days: {len(r.equity)}")
+    print(f"Trades: {len(r.trades)}   total costs: {r.total_costs:,.2f}   pending orders: {len(r.pending_orders)}")
     for m in r.messages:
-        print(f"Nota: {m}")
-    colonne = ["data_entrata", "data_uscita", "componente", "ticker", "azioni", "prezzo_entrata",
-               "prezzo_uscita", "motivo_uscita"]
+        print(f"Note: {m}")
+    columns = ["entry_date", "exit_date", "component", "ticker", "shares", "entry_price",
+               "exit_price", "exit_reason"]
     with pd.option_context("display.width", 160):
-        print("\nPrimi 10 trade:")
-        print(r.trades[colonne].head(10).to_string(index=False) if len(r.trades) else "  nessuno")
-    print("\nMetriche:")
+        print("\nFirst 10 trades:")
+        print(r.trades[columns].head(10).to_string(index=False) if len(r.trades) else "  none")
+    print("\nMetrics:")
     with pd.option_context("display.width", 200, "display.max_colwidth", 70):
-        vista = tabella.copy()
-        vista["valore"] = [f"{v:,.3f}" if isinstance(v, float) else v for v in vista["valore"]]
-        print(vista.to_string(index=False))
-    print("\nSalvati reports/backtest_equity.csv, backtest_trades.csv e backtest_metrics.csv; "
-          "riga aggiunta a docs/experiments.csv.")
-    print("Backtester NON ancora collaudato (prompt 11.3): non trarre conclusioni da questi numeri.")
+        view = table.copy()
+        view["value"] = [f"{v:,.3f}" if isinstance(v, float) else v for v in view["value"]]
+        print(view.to_string(index=False))
+    print("\nSaved reports/backtest_equity.csv, backtest_trades.csv and backtest_metrics.csv; "
+          "row added to docs/experiments.csv.")
+    print("Backtester NOT yet validated (prompt 11.3): draw no conclusions from these numbers.")
     return 0
 
 

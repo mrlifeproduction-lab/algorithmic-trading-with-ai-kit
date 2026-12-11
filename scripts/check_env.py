@@ -1,7 +1,7 @@
-"""Controllo della PRESENZA delle chiavi nel file .env (prompt 4.3).
+"""Check of the PRESENCE of the keys in the .env file (prompt 4.3).
 
-Non mostra mai i valori, né la loro lunghezza, né parti di essi.
-Esegui con l'ambiente attivo:  python scripts/check_env.py
+It never shows the values, nor their length, nor parts of them.
+Run with the environment active:  python scripts/check_env.py
 """
 from __future__ import annotations
 
@@ -12,55 +12,56 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-SEGNAPOSTO = "INSERISCI_QUI"
-CHIAVI = ["BROKER_API_KEY", "BROKER_API_SECRET", "BROKER_PAPER", "ALERT_BOT_TOKEN", "ALERT_CHAT_ID"]
+# Placeholder of .env.example (the second one is that of older copies of the kit).
+PLACEHOLDERS = ("PUT_YOUR_KEY_HERE", "INSERISCI_QUI")
+KEYS = ["BROKER_API_KEY", "BROKER_API_SECRET", "BROKER_PAPER", "ALERT_BOT_TOKEN", "ALERT_CHAT_ID"]
 
 
-def stato_chiave(valori: dict[str, str | None], chiave: str) -> str:
-    """Restituisce «presente», «mancante» o «da compilare», senza esporre il valore."""
-    valore = valori.get(chiave)
-    if valore is None or str(valore).strip() == "":
-        return "mancante"
-    if str(valore).strip() == SEGNAPOSTO:
-        return "da compilare"
-    return "presente"
+def key_status(values: dict[str, str | None], key: str) -> str:
+    """Returns «present», «missing» or «to fill in», without exposing the value."""
+    value = values.get(key)
+    if value is None or str(value).strip() == "":
+        return "missing"
+    if str(value).strip() in PLACEHOLDERS:
+        return "to fill in"
+    return "present"
 
 
-def controlla_git(radice: Path) -> str:
-    """Verifica con «git check-ignore» che .env sia ignorato, se git è disponibile."""
+def check_git(root: Path) -> str:
+    """Checks with «git check-ignore» that .env is ignored, if git is available."""
     if shutil.which("git") is None:
-        return "git non disponibile: controllo saltato"
-    if not (radice / ".git").exists():
-        return "nessun repository git nella cartella: controllo saltato"
-    esito = subprocess.run(
-        ["git", "check-ignore", "-q", ".env"], cwd=radice, capture_output=True, check=False
+        return "git not available: check skipped"
+    if not (root / ".git").exists():
+        return "no git repository in the folder: check skipped"
+    outcome = subprocess.run(
+        ["git", "check-ignore", "-q", ".env"], cwd=root, capture_output=True, check=False
     )
-    return ".env è ignorato da git: OK" if esito.returncode == 0 else "ATTENZIONE: .env NON è ignorato da git"
+    return ".env is ignored by git: OK" if outcome.returncode == 0 else "WARNING: .env is NOT ignored by git"
 
 
-def main(radice: Path | None = None) -> int:
-    """Esegue i controlli e restituisce il codice di uscita (0 = tutto a posto)."""
-    radice = radice or Path(__file__).resolve().parent.parent
-    percorso = radice / ".env"
-    if not percorso.exists():
+def main(root: Path | None = None) -> int:
+    """Runs the checks and returns the exit code (0 = all fine)."""
+    root = root or Path(__file__).resolve().parent.parent
+    path = root / ".env"
+    if not path.exists():
         print(
-            "Il file .env non esiste. Crealo copiando .env.example in .env "
-            "(da Esplora file o Finder) e inserisci i valori a mano."
+            "The .env file does not exist. Create it by copying .env.example to .env "
+            "(from File Explorer or Finder) and enter the values by hand."
         )
         return 2
 
-    valori = dotenv_values(percorso)
-    for chiave in CHIAVI:
-        print(f"{chiave}: {stato_chiave(valori, chiave)}")
+    values = dotenv_values(path)
+    for key in KEYS:
+        print(f"{key}: {key_status(values, key)}")
 
-    codice = 0
-    paper = str(valori.get("BROKER_PAPER") or "").strip().lower()
+    code = 0
+    paper = str(values.get("BROKER_PAPER") or "").strip().lower()
     if paper != "true":
-        print("ERRORE: BROKER_PAPER deve essere «true». Il sistema funziona solo in paper trading.")
-        codice = 1
+        print("ERROR: BROKER_PAPER must be «true». The system works only in paper trading.")
+        code = 1
 
-    print(controlla_git(radice))
-    return codice
+    print(check_git(root))
+    return code
 
 
 if __name__ == "__main__":

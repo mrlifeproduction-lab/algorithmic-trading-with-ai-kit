@@ -1,8 +1,8 @@
-"""Stato della finestra bloccata e dei tentativi (prompt 12.1).
+"""Status of the lock window and of the trials (prompt 12.1).
 
-Uso:  python scripts/show_lock_status.py
-Mostra quante volte è stata letta la finestra bloccata («colpi d'occhio»), quali decisioni,
-quali sono «bruciate» e quanti tentativi ci sono in docs/experiments.csv. Non legge alcun dato.
+Usage:  python scripts/show_lock_status.py
+Shows how many times the lock window was read («one look» reads), which decisions,
+which ones are «burned» and how many trials there are in docs/experiments.csv. It reads no data.
 """
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pandas as pd
 
-RADICE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(RADICE / "src"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
 
 from tsystem.config.config import ConfigError, load_config, validate_config  # noqa: E402
 from tsystem.data.lock_ledger import LockLedgerError, lock_summary  # noqa: E402
@@ -21,23 +21,23 @@ from tsystem.learning.experiment_log import experiments_summary  # noqa: E402
 
 def main() -> int:
     try:
-        cfg = load_config(RADICE)
+        cfg = load_config(ROOT)
         validate_config(cfg)
-        stato = lock_summary(cfg)
+        status = lock_summary(cfg)
     except (ConfigError, LockLedgerError) as exc:
-        print(f"ERRORE: {exc}")
+        print(f"ERROR: {exc}")
         return 1
-    print("FINESTRA BLOCCATA")
-    print(f"  Letture («colpi d'occhio»): {stato['letture']}")
-    print(f"  Tentativi di lettura rifiutati: {stato['tentativi_rifiutati']}")
-    print(f"  Decisioni bruciate: {', '.join(stato['decisioni_bruciate']) or 'nessuna'}")
-    if stato["decisioni_lette"]:
-        print(pd.DataFrame(stato["decisioni_lette"]).to_string(index=False))
-    tentativi = experiments_summary(cfg)
-    print(f"\nTENTATIVI REGISTRATI in docs/experiments.csv: {int(tentativi['tentativi'].sum()) if len(tentativi) else 0}")
-    if len(tentativi):
-        print(tentativi.to_string(index=False))
-    print("\nPiù tentativi si fanno, più è facile trovare per caso un risultato che sembra buono.")
+    print("LOCK WINDOW")
+    print(f"  Reads («one look»): {status['reads']}")
+    print(f"  Refused read attempts: {status['refused_attempts']}")
+    print(f"  Burned decisions: {', '.join(status['decisions_burned']) or 'none'}")
+    if status["decisions_read"]:
+        print(pd.DataFrame(status["decisions_read"]).to_string(index=False))
+    trials = experiments_summary(cfg)
+    print(f"\nTRIALS RECORDED in docs/experiments.csv: {int(trials['trials'].sum()) if len(trials) else 0}")
+    if len(trials):
+        print(trials.to_string(index=False))
+    print("\nThe more trials you run, the easier it is to find by chance a result that looks good.")
     return 0
 
 

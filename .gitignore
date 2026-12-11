@@ -1,9 +1,9 @@
-# Chiavi e segreti: mai nel repository
+# Keys and secrets: never in the repository
 .env
 .env.*
 !.env.example
 
-# Ambiente Python
+# Python environment
 .venv/
 venv/
 __pycache__/
@@ -11,7 +11,7 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 
-# Contenuto generato sul computer del lettore (le cartelle restano grazie a .gitkeep)
+# Content generated on the reader's computer (the folders stay thanks to .gitkeep)
 data/import/*
 !data/import/.gitkeep
 data/raw/*
@@ -27,7 +27,7 @@ state/*
 reports/*
 !reports/.gitkeep
 
-# Sistema operativo ed editor
+# Operating system and editor
 .DS_Store
 Thumbs.db
 .vscode/

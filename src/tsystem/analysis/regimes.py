@@ -1,9 +1,9 @@
-"""Regimi di mercato per ticker e per giorno (prompt 7.1).
+"""Market regimes per ticker and per day (prompt 7.1).
 
-Il «regime» è il tipo di mercato in cui un asset si trova alla CHIUSURA del giorno t:
-- trend: «up» (sopra la media mobile) o «down» (sotto);
-- volatilità: «calm» (calmo) o «volatile».
-Lo stato del giorno t usa SOLO dati fino a t; chi lo usa agisce all'apertura di t+1.
+The «regime» is the kind of market an asset is in at the CLOSE of day t:
+- trend: «up» (above the moving average) or «down» (below);
+- volatility: «calm» or «volatile».
+The state of day t uses ONLY data up to t; whoever uses it acts at the open of t+1.
 """
 from __future__ import annotations
 
@@ -20,107 +20,107 @@ Loader = Callable[[str, dict[str, Any]], pd.DataFrame]
 
 
 def trend_regime(close: pd.Series, n: int, buffer_pct: float = 0.0) -> pd.Series:
-    """Trend alla chiusura: «up», «down» o mancante nel riscaldamento.
+    """Trend at the close: «up», «down» or missing during the warm-up.
 
-    «up» se close > media_n * (1 + fascia); «down» se close < media_n * (1 - fascia);
-    dentro la fascia resta lo stato del giorno precedente. La fascia (buffer_pct, in %)
-    evita che il segnale cambi ogni volta che il prezzo oscilla di poco attorno alla
-    media: meno cambi significa meno scambi inutili e meno costi. Con fascia 0 e prezzo
-    esattamente uguale alla media lo stato resta quello precedente.
+    «up» if close > average_n * (1 + band); «down» if close < average_n * (1 - band);
+    inside the band the state of the previous day is kept. The band (buffer_pct, in %)
+    prevents the signal from changing every time the price moves a little around the
+    average: fewer switches mean fewer useless trades and lower costs. With band 0 and a price
+    exactly equal to the average the state stays the previous one.
     """
-    media = sma(close, n).to_numpy()
-    valori = close.to_numpy(dtype=float)
-    fascia = buffer_pct / 100.0
-    stati: list[object] = []
-    precedente: object = None
-    for prezzo, m in zip(valori, media):
-        if np.isnan(m) or np.isnan(prezzo):
-            stati.append(None)
-            precedente = None
+    average = sma(close, n).to_numpy()
+    values = close.to_numpy(dtype=float)
+    band = buffer_pct / 100.0
+    states: list[object] = []
+    previous: object = None
+    for price, m in zip(values, average):
+        if np.isnan(m) or np.isnan(price):
+            states.append(None)
+            previous = None
             continue
-        if prezzo > m * (1 + fascia):
-            precedente = "up"
-        elif prezzo < m * (1 - fascia):
-            precedente = "down"
-        # dentro la fascia: resta lo stato precedente (mancante se non ce n'è ancora uno)
-        stati.append(precedente)
-    return pd.Series(stati, index=close.index, dtype="object")
+        if price > m * (1 + band):
+            previous = "up"
+        elif price < m * (1 - band):
+            previous = "down"
+        # inside the band: the previous state is kept (missing if there is none yet)
+        states.append(previous)
+    return pd.Series(states, index=close.index, dtype="object")
 
 
 def volatility_regime(close: pd.Series, lookback: int, baseline_lookback: int) -> pd.Series:
-    """Volatilità alla chiusura: «calm», «volatile» o mancante nel riscaldamento.
+    """Volatility at the close: «calm», «volatile» or missing during the warm-up.
 
-    Usa la STESSA definizione dello studio degli asset (asset_study.volatility_state):
-    volatile se la volatilità degli ultimi `lookback` giorni supera la mediana delle
-    volatilità dei `baseline_lookback` giorni precedenti.
+    It uses the SAME definition as the asset study (asset_study.volatility_state):
+    volatile if the volatility of the last `lookback` days exceeds the median of the
+    volatilities of the previous `baseline_lookback` days.
     """
-    stato = volatility_state(close, lookback, baseline_lookback)
-    testo = pd.Series(None, index=close.index, dtype="object")
-    noto = stato.notna().to_numpy()
-    testo[noto] = np.where(stato[noto].astype(bool), "volatile", "calm")
-    return testo
+    state = volatility_state(close, lookback, baseline_lookback)
+    text = pd.Series(None, index=close.index, dtype="object")
+    known = state.notna().to_numpy()
+    text[known] = np.where(state[known].astype(bool), "volatile", "calm")
+    return text
 
 
 def regime_table(df: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
-    """Tabella dei regimi di un ticker: trend, vol, size_factor, valid."""
+    """Regime table of a ticker: trend, vol, size_factor, valid."""
     r = cfg["settings"]["regimes"]
     close = df["close"]
     trend = trend_regime(close, r["trend_sma"], r["trend_buffer_pct"])
     vol = volatility_regime(close, r["vol_lookback"], r["vol_baseline_lookback"])
-    fattore = pd.Series(np.where(vol == "volatile", float(r["volatile_size_factor"]), 1.0), index=close.index)
-    fattore[vol.isna()] = np.nan
-    return pd.DataFrame({"close": close, "trend": trend, "vol": vol, "size_factor": fattore,
+    factor = pd.Series(np.where(vol == "volatile", float(r["volatile_size_factor"]), 1.0), index=close.index)
+    factor[vol.isna()] = np.nan
+    return pd.DataFrame({"close": close, "trend": trend, "vol": vol, "size_factor": factor,
                          "valid": trend.notna() & vol.notna()}, index=close.index)
 
 
-def regime_summary(tabella: pd.DataFrame, mask: pd.Series, periods_per_year: int = 252) -> dict[str, Any]:
-    """Riepilogo nella finestra di selezione: % di giorni per regime e cambi di trend all'anno."""
-    t = tabella[mask & tabella["valid"]]
+def regime_summary(table: pd.DataFrame, mask: pd.Series, periods_per_year: int = 252) -> dict[str, Any]:
+    """Summary in the selection window: % of days per regime and trend switches per year."""
+    t = table[mask & table["valid"]]
     n = len(t)
     if n == 0:
-        return {"giorni_validi": 0, "pct_up": np.nan, "pct_down": np.nan, "pct_calm": np.nan,
-                "pct_volatile": np.nan, "cambi_trend_anno": np.nan}
-    cambi = int((t["trend"] != t["trend"].shift(1)).iloc[1:].sum())
-    return {"giorni_validi": n,
+        return {"valid_days": 0, "pct_up": np.nan, "pct_down": np.nan, "pct_calm": np.nan,
+                "pct_volatile": np.nan, "trend_switches_per_year": np.nan}
+    switches = int((t["trend"] != t["trend"].shift(1)).iloc[1:].sum())
+    return {"valid_days": n,
             "pct_up": 100 * (t["trend"] == "up").mean(), "pct_down": 100 * (t["trend"] == "down").mean(),
             "pct_calm": 100 * (t["vol"] == "calm").mean(), "pct_volatile": 100 * (t["vol"] == "volatile").mean(),
-            "cambi_trend_anno": cambi / (n / periods_per_year)}
+            "trend_switches_per_year": switches / (n / periods_per_year)}
 
 
 def build_regimes(cfg: dict[str, Any], loader: Loader | None = None,
                   mask_fn: Callable[[pd.DataFrame, dict[str, Any]], pd.Series] | None = None,
-                  cartella_report: Path | None = None) -> tuple[dict[str, pd.DataFrame], pd.DataFrame, pd.DataFrame]:
-    """Regimi per tutti i ticker dello studio (solo finestra di selezione, mai load_lock).
+                  report_folder: Path | None = None) -> tuple[dict[str, pd.DataFrame], pd.DataFrame, pd.DataFrame]:
+    """Regimes for all the tickers of the study (selection window only, never load_lock).
 
-    Restituisce (tabelle per ticker, riepilogo, ultima riga per ticker) e, se indicata una
-    cartella, salva regimes_summary.csv e regimes_latest.csv.
+    Returns (tables per ticker, summary, last row per ticker) and, if a folder is given,
+    saves regimes_summary.csv and regimes_latest.csv.
     """
     from tsystem.data import store
 
     loader = loader or store.load_selection
     mask_fn = mask_fn or store.in_selection_mask
-    fine = pd.Timestamp(cfg["settings"]["windows"]["selection_end"])
+    end = pd.Timestamp(cfg["settings"]["windows"]["selection_end"])
     ppy = cfg["settings"]["asset_study"]["periods_per_year"]
-    tabelle: dict[str, pd.DataFrame] = {}
-    riepilogo, ultime = [], []
+    tables: dict[str, pd.DataFrame] = {}
+    summary, latest = [], []
     for ticker in cfg["settings"]["universe"]["study_tickers"]:
         try:
             df = loader(ticker, cfg)
         except (FileNotFoundError, OSError):
             continue
-        df = df.loc[df.index <= fine]  # mai oltre selection_end
+        df = df.loc[df.index <= end]  # never beyond selection_end
         tab = regime_table(df, cfg)
         mask = mask_fn(df, cfg)
-        tabelle[ticker] = tab
-        riepilogo.append({"ticker": ticker, **regime_summary(tab, mask, ppy)})
-        ultima = tab.iloc[-1]
-        ultime.append({"ticker": ticker, "data": tab.index[-1].date(), "trend": ultima["trend"],
-                       "vol": ultima["vol"], "size_factor": ultima["size_factor"], "valid": bool(ultima["valid"])})
-    if not tabelle:
-        raise FileNotFoundError("Nessun dato processato: esegui prima scripts/prepare_data.py.")
-    sintesi = pd.DataFrame(riepilogo).set_index("ticker")
-    recenti = pd.DataFrame(ultime).set_index("ticker")
-    if cartella_report is not None:
-        sintesi.to_csv(cartella_report / "regimes_summary.csv")
-        recenti.to_csv(cartella_report / "regimes_latest.csv")
-    return tabelle, sintesi, recenti
+        tables[ticker] = tab
+        summary.append({"ticker": ticker, **regime_summary(tab, mask, ppy)})
+        last = tab.iloc[-1]
+        latest.append({"ticker": ticker, "date": tab.index[-1].date(), "trend": last["trend"],
+                       "vol": last["vol"], "size_factor": last["size_factor"], "valid": bool(last["valid"])})
+    if not tables:
+        raise FileNotFoundError("No processed data: run scripts/prepare_data.py first.")
+    overview = pd.DataFrame(summary).set_index("ticker")
+    recent = pd.DataFrame(latest).set_index("ticker")
+    if report_folder is not None:
+        overview.to_csv(report_folder / "regimes_summary.csv")
+        recent.to_csv(report_folder / "regimes_latest.csv")
+    return tables, overview, recent

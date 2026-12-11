@@ -1,15 +1,15 @@
-"""Crea il report HTML dello studio degli asset (prompt 6.2).
+"""Creates the HTML report of the asset study (prompt 6.2).
 
-Uso:  python scripts/build_asset_report.py
-Poi apri reports/asset_study.html con un doppio clic.
+Usage:  python scripts/build_asset_report.py
+Then open reports/asset_study.html with a double click.
 """
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-RADICE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(RADICE / "src"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
 
 from tsystem.analysis.asset_report import write_asset_report  # noqa: E402
 from tsystem.config.config import ConfigError, fingerprint, load_config, validate_config  # noqa: E402
@@ -17,13 +17,13 @@ from tsystem.config.config import ConfigError, fingerprint, load_config, validat
 
 def main() -> int:
     try:
-        cfg = load_config(RADICE)
+        cfg = load_config(ROOT)
         validate_config(cfg)
-        percorso = write_asset_report(RADICE, cfg, fingerprint(cfg, RADICE))
+        path = write_asset_report(ROOT, cfg, fingerprint(cfg, ROOT))
     except (ConfigError, FileNotFoundError) as exc:
-        print(f"ERRORE: {exc}")
+        print(f"ERROR: {exc}")
         return 1
-    print(f"Report creato: {percorso}")
+    print(f"Report created: {path}")
     return 0
 
 

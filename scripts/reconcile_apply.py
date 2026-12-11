@@ -1,13 +1,13 @@
-"""Riallineamento ESPLICITO dello stato al broker (prompt 14.3). Unico modo per farlo.
+"""EXPLICIT realignment of the state to the broker (prompt 14.3). The only way to do it.
 
-Uso:
-  python scripts/reconcile_apply.py --dry-run   # mostra cosa farebbe, non cambia nulla
-  python scripts/reconcile_apply.py             # chiede la frase di conferma
+Usage:
+  python scripts/reconcile_apply.py --dry-run   # shows what it would do, changes nothing
+  python scripts/reconcile_apply.py             # asks for the confirmation phrase
 
-Passi: riconciliazione → elenco delle differenze e delle correzioni NON ambigue → frase di
-conferma «ALLINEA LO STATO AL BROKER» → copia del file di stato in state/backups/ con data e ora →
-applicazione delle sole correzioni descritte → riga nel log (logs/reconcile_apply.log) e in
-docs/change_log.md. Non invia, non annulla e non modifica mai ordini presso il broker.
+Steps: reconciliation → list of the differences and of the UNAMBIGUOUS corrections → confirmation
+phrase «ALIGN THE STATE TO THE BROKER» → copy of the state file in state/backups/ with date and time →
+application of only the corrections described → row in the log (logs/reconcile_apply.log) and in
+docs/change_log.md. It never sends, cancels or changes orders at the broker.
 """
 from __future__ import annotations
 
@@ -19,9 +19,9 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
-RADICE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(RADICE / "src"))
-sys.path.insert(0, str(RADICE / "scripts"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
 
 from reconcile import print_report  # noqa: E402
 from tsystem.config.config import ConfigError, load_config, validate_config  # noqa: E402
@@ -30,81 +30,81 @@ from tsystem.execution.broker_base import Broker, BrokerAuthError, BrokerError  
 from tsystem.execution.reconcile import apply_alignment, plan_alignment, reconcile  # noqa: E402
 from tsystem.execution.state import StateError, load_state, save_state  # noqa: E402
 
-FRASE = "ALLINEA LO STATO AL BROKER"
+PHRASE = "ALIGN THE STATE TO THE BROKER"
 
 
-def _descrivi(a: dict[str, Any]) -> str:
-    if a["tipo"] == "posizione":
-        return f"posizione {a['component']}/{a['ticker']}: azioni {a['da']} → {a['a']}"
-    return f"ordine {a['client_order_id']}: stato «{a['da']}» → «{a['a']}»"
+def _describe(a: dict[str, Any]) -> str:
+    if a["kind"] == "position":
+        return f"position {a['component']}/{a['ticker']}: shares {a['from']} → {a['to']}"
+    return f"order {a['client_order_id']}: state «{a['from']}» → «{a['to']}»"
 
 
-def main(argv: list[str] | None = None, radice: Path = RADICE,
-         fabbrica: Callable[[dict[str, Any], Path], Broker] | None = None,
-         chiedi: Callable[[str], str] = input, oggi: date | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Riallinea lo stato al broker, con conferma.")
-    parser.add_argument("--dry-run", action="store_true", help="mostra cosa farebbe senza cambiare nulla")
+def main(argv: list[str] | None = None, root: Path = ROOT,
+         factory: Callable[[dict[str, Any], Path], Broker] | None = None,
+         ask: Callable[[str], str] = input, today: date | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Realigns the state to the broker, with confirmation.")
+    parser.add_argument("--dry-run", action="store_true", help="shows what it would do without changing anything")
     args = parser.parse_args(argv)
     try:
-        cfg = load_config(radice)
+        cfg = load_config(root)
         validate_config(cfg)
     except ConfigError as exc:
-        print(f"ERRORE di configurazione: {exc}")
+        print(f"Configuration ERROR: {exc}")
         return 1
-    percorso = radice / cfg["settings"]["execution"]["state_path"]
+    path = root / cfg["settings"]["execution"]["state_path"]
     try:
-        stato = load_state(percorso)
+        state = load_state(path)
     except StateError as exc:
-        print(f"Stato non leggibile: {exc}\nIl riallineamento non ripara un file corrotto: va deciso a mano.")
+        print(f"State not readable: {exc}\nThe realignment does not repair a corrupted file: decide by hand.")
         return 2
     try:
-        broker = (fabbrica or AlpacaPaperBroker.from_environment)(cfg, radice)
-        rapporto = reconcile(stato, broker, cfg, oggi or date.today())
+        broker = (factory or AlpacaPaperBroker.from_environment)(cfg, root)
+        report = reconcile(state, broker, cfg, today or date.today())
     except BrokerAuthError as exc:
-        print(f"ERRORE DI AUTENTICAZIONE del broker: {exc}")
+        print(f"Broker AUTHENTICATION ERROR: {exc}")
         return 3
     except BrokerError as exc:
-        print(f"Broker non utilizzabile: {exc}")
+        print(f"Broker not usable: {exc}")
         return 2
-    print_report(rapporto)
-    azioni, a_mano = plan_alignment(rapporto, stato)
-    print("\nCorrezioni che verrebbero applicate allo STATO (il broker non viene toccato):")
-    for a in azioni or []:
-        print(f"  - {_descrivi(a)}")
-    if not azioni:
-        print("  (nessuna)")
-    if a_mano:
-        print("Da decidere a mano:")
-        for riga in a_mano:
-            print(f"  - {riga}")
-    if not azioni:
+    print_report(report)
+    actions, by_hand = plan_alignment(report, state)
+    print("\nCorrections that would be applied to the STATE (the broker is not touched):")
+    for a in actions or []:
+        print(f"  - {_describe(a)}")
+    if not actions:
+        print("  (none)")
+    if by_hand:
+        print("To decide by hand:")
+        for line in by_hand:
+            print(f"  - {line}")
+    if not actions:
         return 0
     if args.dry_run:
-        print("\n--dry-run: nessuna modifica eseguita.")
+        print("\n--dry-run: no change made.")
         return 0
-    risposta = chiedi(f"\nPer applicare digita esattamente: {FRASE}\n> ")
-    if risposta.strip() != FRASE:
-        print("Frase non corrispondente: nessuna modifica.")
+    answer = ask(f"\nTo apply, type exactly: {PHRASE}\n> ")
+    if answer.strip() != PHRASE:
+        print("Phrase does not match: no change.")
         return 1
-    istante = datetime.now(timezone.utc)
-    copie = percorso.parent / "backups"
-    copie.mkdir(parents=True, exist_ok=True)
-    if percorso.exists():
-        copia = copie / f"{percorso.stem}_{istante:%Y%m%d_%H%M%S}.json"
-        shutil.copy2(percorso, copia)
-        print(f"Copia di sicurezza: {copia.relative_to(radice)}")
-    save_state(apply_alignment(stato, azioni), percorso)
-    descrizione = "; ".join(_descrivi(a) for a in azioni)
-    log = radice / "logs" / "reconcile_apply.log"
+    instant = datetime.now(timezone.utc)
+    backups = path.parent / "backups"
+    backups.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        backup = backups / f"{path.stem}_{instant:%Y%m%d_%H%M%S}.json"
+        shutil.copy2(path, backup)
+        print(f"Safety copy: {backup.relative_to(root)}")
+    save_state(apply_alignment(state, actions), path)
+    description = "; ".join(_describe(a) for a in actions)
+    log = root / "logs" / "reconcile_apply.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("a", encoding="utf-8") as f:
-        f.write(f"{istante.isoformat()} riallineamento stato→broker: {descrizione}\n")
-    registro = radice / "docs" / "change_log.md"
-    registro.parent.mkdir(parents=True, exist_ok=True)
-    with registro.open("a", encoding="utf-8") as f:
-        f.write(f"| {istante:%Y-%m-%d} | Riallineamento dello stato al broker: {descrizione} | Differenze della "
-                f"riconciliazione confermate a mano con la frase «{FRASE}» | scripts/reconcile.py |\n")
-    print("Stato riallineato. Riesegui scripts/reconcile.py per verificare.")
+        f.write(f"{instant.isoformat()} state→broker realignment: {description}\n")
+    change_log = root / "docs" / "change_log.md"
+    change_log.parent.mkdir(parents=True, exist_ok=True)
+    with change_log.open("a", encoding="utf-8") as f:
+        f.write(f"| {instant:%Y-%m-%d} | Realignment of the state to the broker: {description} | Reconciliation "
+                f"differences confirmed by hand with the phrase «{PHRASE}» | scripts/reconcile.py |\n")
+    print("State realigned. Run scripts/reconcile.py again to verify.")
     return 0
 
 

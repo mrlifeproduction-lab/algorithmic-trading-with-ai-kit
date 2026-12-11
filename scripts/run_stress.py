@@ -1,8 +1,8 @@
-"""Stress dei costi (prompt 12.6).
+"""Cost stress (prompt 12.6).
 
-Uso:  python scripts/run_stress.py --strategy ID   (oppure --esempio: scheda d'esempio su IWM)
-Ripete il backtest con i costi moltiplicati per stress.multipliers e stima il costo di pareggio.
-Salva reports/stress_<ID>.csv e reports/stress_<ID>.html.
+Usage:  python scripts/run_stress.py --strategy ID   (or --example: example card on IWM)
+It repeats the backtest with the costs multiplied by stress.multipliers and estimates the break-even cost.
+Saves reports/stress_<ID>.csv and reports/stress_<ID>.html.
 """
 from __future__ import annotations
 
@@ -17,17 +17,17 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
-RADICE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(RADICE / "src"))
-sys.path.insert(0, str(RADICE / "scripts"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
 
-from run_neighbors import ESEMPIO  # noqa: E402
-from tsystem.backtest.collaudo import BacktesterNonCollaudato  # noqa: E402
+from run_neighbors import EXAMPLE  # noqa: E402
+from tsystem.backtest.acceptance import BacktesterNotValidated  # noqa: E402
 from tsystem.backtest.stress import cost_stress_test  # noqa: E402
 from tsystem.config.config import ConfigError, load_config, validate_config  # noqa: E402
 from tsystem.data.store import DataIntegrityError, load_selection  # noqa: E402
-from tsystem.monitoring.report import (COLORI, box_avvertenza, box_guida, build_page,  # noqa: E402
-                                       figure_to_html, table_to_html)
+from tsystem.monitoring.report import (COLORS, build_page, figure_to_html, guide_box,  # noqa: E402
+                                       table_to_html, warning_box)
 from tsystem.strategies.registry import RegistryError, load_strategies  # noqa: E402
 
 
@@ -36,80 +36,80 @@ def _fmt(v):
 
 
 def build_html(out: dict) -> str:
-    tab = out["tabella"]
+    tab = out["table"]
     fig, ax = plt.subplots(figsize=(8, 3.2))
-    ax.plot(tab["moltiplicatore"], tab["rendimento_netto_pct"], "o-", color=COLORI["navy"])
+    ax.plot(tab["multiplier"], tab["net_return_pct"], "o-", color=COLORS["navy"])
     ax.axhline(0, color="black", linewidth=0.8)
-    if isinstance(out["pareggio_moltiplicatore"], float):
-        ax.axvline(out["pareggio_moltiplicatore"], color=COLORI["verde"], linestyle="--", label="costo di pareggio")
+    if isinstance(out["breakeven_multiplier"], float):
+        ax.axvline(out["breakeven_multiplier"], color=COLORS["green"], linestyle="--", label="break-even cost")
         ax.legend()
-    ax.set_xlabel("moltiplicatore dei costi")
-    ax.set_ylabel("rendimento netto (%)")
+    ax.set_xlabel("cost multiplier")
+    ax.set_ylabel("net return (%)")
     ax.grid(alpha=0.3)
-    pareggio = out["pareggio_moltiplicatore"]
-    sezioni = [
-        ("Cosa stai guardando", box_guida(
-            f"Strategia {out['strategia']}: lo stesso backtest ripetuto con i costi moltiplicati. Il costo di "
-            f"partenza è {out['soglie']['cost_per_side_pct']}% per lato (valore di esempio: confrontalo con il costo "
-            "reale del tuo broker, da verificare alla data di uso). Il numero di trade dovrebbe restare uguale: i "
-            "costi non cambiano i segnali.")),
-        ("Esito del cancello G3", table_to_html(pd.DataFrame([{
-            "esito": out["esito"], "moltiplicatore del cancello": out["soglie"]["gate_multiplier"],
-            "motivo": out["motivo"],
-            "costo di pareggio (moltiplicatore)": _fmt(pareggio),
-            "costo di pareggio (% per lato)": _fmt(out["pareggio_costo_per_lato_pct"]),
-            "stesso numero di trade": out["stessi_trade"]}]), indice=False)),
-        ("Rendimento al variare dei costi", figure_to_html(fig, "Rendimento netto per moltiplicatore dei costi.")),
-        ("Tabella", table_to_html(tab, {c: _fmt for c in ["costi_totali", "rendimento_netto_pct", "profit_factor",
-                                                          "rendimento_drawdown", "costo_per_lato_pct"]},
-                                  indice=False)),
-        ("Limiti", box_avvertenza(out["nota"] + " I costi reali non sono costanti: per questo si testano più "
-                                  "multipli. Più tentativi si fanno, più è facile trovare per caso un risultato che "
-                                  "sembra buono.")),
+    breakeven = out["breakeven_multiplier"]
+    sections = [
+        ("What you are looking at", guide_box(
+            f"Strategy {out['strategy']}: the same backtest repeated with the costs multiplied. The starting "
+            f"cost is {out['thresholds']['cost_per_side_pct']}% per side (example value: compare it with the real "
+            "cost of your broker, to be checked on the date of use). The number of trades should stay the same: "
+            "costs do not change the signals.")),
+        ("Outcome of gate G3", table_to_html(pd.DataFrame([{
+            "outcome": out["outcome"], "gate multiplier": out["thresholds"]["gate_multiplier"],
+            "reason": out["reason"],
+            "break-even cost (multiplier)": _fmt(breakeven),
+            "break-even cost (% per side)": _fmt(out["breakeven_cost_per_side_pct"]),
+            "same number of trades": out["same_trades"]}]), index=False)),
+        ("Return as costs change", figure_to_html(fig, "Net return by cost multiplier.")),
+        ("Table", table_to_html(tab, {c: _fmt for c in ["total_costs", "net_return_pct", "profit_factor",
+                                                        "return_drawdown", "cost_per_side_pct"]},
+                                index=False)),
+        ("Limits", warning_box(out["note"] + " Real costs are not constant: that is why several multiples "
+                                             "are tested. The more trials you run, the easier it is to find by "
+                                             "chance a result that looks good.")),
     ]
-    return build_page(f"Stress dei costi — {out['strategia']} — {datetime.now():%Y-%m-%d %H:%M}", sezioni)
+    return build_page(f"Cost stress — {out['strategy']} — {datetime.now():%Y-%m-%d %H:%M}", sections)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Stress dei costi")
-    gruppo = parser.add_mutually_exclusive_group(required=True)
-    gruppo.add_argument("--strategy", help="id della strategia")
-    gruppo.add_argument("--esempio", action="store_true", help="scheda di esempio del libro su IWM")
+    parser = argparse.ArgumentParser(description="Cost stress")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--strategy", help="id of the strategy")
+    group.add_argument("--example", action="store_true", help="the book's example card on IWM")
     args = parser.parse_args()
     try:
-        cfg = load_config(RADICE)
+        cfg = load_config(ROOT)
         validate_config(cfg)
-        if args.esempio:
-            scheda = ESEMPIO
+        if args.example:
+            card = EXAMPLE
         else:
-            _, satelliti = load_strategies(cfg)
-            trovate = [s.info for s in satelliti if s.info["id"] == args.strategy]
-            if not trovate:
-                print(f"ERRORE: la strategia «{args.strategy}» non è nel registro.")
+            _, sleeves = load_strategies(cfg)
+            found = [s.info for s in sleeves if s.info["id"] == args.strategy]
+            if not found:
+                print(f"ERROR: the strategy «{args.strategy}» is not in the registry.")
                 return 1
-            scheda = trovate[0]
-            if not scheda.get("tickers"):
-                print(f"La strategia «{args.strategy}» non ha ticker compilati: lo stress dei costi non si esegue.")
+            card = found[0]
+            if not card.get("tickers"):
+                print(f"The strategy «{args.strategy}» has no tickers filled in: the cost stress does not run.")
                 return 0
-        out = cost_stress_test(scheda, cfg, {t: load_selection(t, cfg) for t in scheda["tickers"]})
-    except BacktesterNonCollaudato as exc:
-        print(f"ERRORE: {exc}")
+        out = cost_stress_test(card, cfg, {t: load_selection(t, cfg) for t in card["tickers"]})
+    except BacktesterNotValidated as exc:
+        print(f"ERROR: {exc}")
         return 1
     except (ConfigError, RegistryError, FileNotFoundError, DataIntegrityError, KeyError, ValueError,
             NotImplementedError) as exc:
-        print(f"ERRORE: {exc}")
+        print(f"ERROR: {exc}")
         return 1
-    cartella = RADICE / "reports"
-    cartella.mkdir(exist_ok=True)
-    out["tabella"].to_csv(cartella / f"stress_{out['strategia']}.csv", index=False)
-    (cartella / f"stress_{out['strategia']}.html").write_text(build_html(out), encoding="utf-8")
-    print(f"Strategia: {out['strategia']}" + ("   (MODALITÀ ESEMPIO)" if args.esempio else ""))
+    folder = ROOT / "reports"
+    folder.mkdir(exist_ok=True)
+    out["table"].to_csv(folder / f"stress_{out['strategy']}.csv", index=False)
+    (folder / f"stress_{out['strategy']}.html").write_text(build_html(out), encoding="utf-8")
+    print(f"Strategy: {out['strategy']}" + ("   (EXAMPLE MODE)" if args.example else ""))
     with pd.option_context("display.width", 200):
-        print(out["tabella"].to_string(index=False))
-    print(f"Costo di pareggio: {_fmt(out['pareggio_moltiplicatore'])} (moltiplicatore) = "
-          f"{_fmt(out['pareggio_costo_per_lato_pct'])} (% per lato) — {out['nota']}")
-    print(f"ESITO G3: {out['esito']} ({out['motivo']})")
-    print(f"Salvati reports/stress_{out['strategia']}.csv e .html.")
+        print(out["table"].to_string(index=False))
+    print(f"Break-even cost: {_fmt(out['breakeven_multiplier'])} (multiplier) = "
+          f"{_fmt(out['breakeven_cost_per_side_pct'])} (% per side) — {out['note']}")
+    print(f"G3 OUTCOME: {out['outcome']} ({out['reason']})")
+    print(f"Saved reports/stress_{out['strategy']}.csv and .html.")
     return 0
 
 

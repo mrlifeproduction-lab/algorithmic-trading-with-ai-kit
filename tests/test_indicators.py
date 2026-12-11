@@ -1,4 +1,4 @@
-"""Test degli indicatori (prompt 6.1) su serie SINTETICHE brevi calcolate a mano."""
+"""Tests of the indicators (prompt 6.1) on short SYNTHETIC series computed by hand."""
 from __future__ import annotations
 
 import sys
@@ -7,45 +7,45 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-RADICE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(RADICE / "src"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
 
 from tsystem.signals.indicators import forward_return, is_new_high, rolling_vol, sma  # noqa: E402
 
-SERIE = pd.Series([10.0, 11.0, 12.0, 11.0, 13.0], index=pd.bdate_range("2022-01-03", periods=5))
+SERIES = pd.Series([10.0, 11.0, 12.0, 11.0, 13.0], index=pd.bdate_range("2022-01-03", periods=5))
 
 
-def test_sma_a_mano() -> None:
-    risultato = sma(SERIE, 3)
-    assert risultato.iloc[:2].isna().all()  # riscaldamento: resta mancante
-    assert np.allclose(risultato.iloc[2:].to_numpy(), [11.0, 34 / 3, 12.0])
+def test_sma_by_hand() -> None:
+    result = sma(SERIES, 3)
+    assert result.iloc[:2].isna().all()  # warm-up: stays missing
+    assert np.allclose(result.iloc[2:].to_numpy(), [11.0, 34 / 3, 12.0])
 
 
-def test_rolling_vol_a_mano() -> None:
-    rendimenti = pd.Series([0.01, -0.01, 0.02, 0.0])
-    risultato = rolling_vol(rendimenti, 2)
-    assert np.isnan(risultato.iloc[0])
-    assert np.isclose(risultato.iloc[1], np.std([0.01, -0.01], ddof=1))
-    assert np.isclose(risultato.iloc[3], np.std([0.02, 0.0], ddof=1))
+def test_rolling_vol_by_hand() -> None:
+    returns = pd.Series([0.01, -0.01, 0.02, 0.0])
+    result = rolling_vol(returns, 2)
+    assert np.isnan(result.iloc[0])
+    assert np.isclose(result.iloc[1], np.std([0.01, -0.01], ddof=1))
+    assert np.isclose(result.iloc[3], np.std([0.02, 0.0], ddof=1))
 
 
-def test_is_new_high_a_mano() -> None:
-    risultato = is_new_high(SERIE, 3)
-    assert risultato.iloc[:2].isna().all()
-    assert list(risultato.iloc[2:]) == [True, False, True]
+def test_is_new_high_by_hand() -> None:
+    result = is_new_high(SERIES, 3)
+    assert result.iloc[:2].isna().all()
+    assert list(result.iloc[2:]) == [True, False, True]
 
 
-def test_forward_return_guarda_avanti_e_lo_dichiara() -> None:
-    risultato = forward_return(SERIE, 2)
-    assert np.isclose(risultato.iloc[0], 12 / 10 - 1)
-    assert risultato.iloc[-2:].isna().all()  # il futuro non esiste ancora: mancante
-    assert "FUTURO" in (forward_return.__doc__ or "")
+def test_forward_return_looks_ahead_and_says_so() -> None:
+    result = forward_return(SERIES, 2)
+    assert np.isclose(result.iloc[0], 12 / 10 - 1)
+    assert result.iloc[-2:].isna().all()  # the future does not exist yet: missing
+    assert "FUTURE" in (forward_return.__doc__ or "")
 
 
-def test_indicatori_non_cambiano_il_passato() -> None:
-    """sma, rolling_vol e is_new_high al giorno t non dipendono dai giorni dopo t."""
-    lunga = pd.Series(np.random.default_rng(1).normal(100, 5, 60))
-    corta = lunga.iloc[:40]
-    for funzione in (lambda s: sma(s, 10), lambda s: rolling_vol(s.pct_change(), 10),
+def test_indicators_do_not_change_the_past() -> None:
+    """sma, rolling_vol and is_new_high on day t do not depend on the days after t."""
+    long = pd.Series(np.random.default_rng(1).normal(100, 5, 60))
+    short = long.iloc[:40]
+    for function in (lambda s: sma(s, 10), lambda s: rolling_vol(s.pct_change(), 10),
                      lambda s: is_new_high(s, 10).astype(float)):
-        assert funzione(lunga).iloc[:40].equals(funzione(corta))
+        assert function(long).iloc[:40].equals(function(short))

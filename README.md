@@ -1,72 +1,76 @@
-# Trading algoritmico con l'IA — Kit di partenza
+# Algorithmic trading with AI — Starter kit
 
-Kit di partenza del libro **«Trading algoritmico con l'IA»** di **Ettore Marcolin**.
+Starter kit of the book **«Trading algoritmico con l'IA»** (Algorithmic trading with AI) by **Ettore Marcolin**.
 
-Contiene il trading system costruito nel libro con il metodo **SISTEMA**
-(Struttura, Indagine, Strategia, Test, Esecuzione, Monitoraggio, Apprendimento):
-dati, scanner long/short, strategie, gestione del rischio, backtest con validazione,
-paper trading, monitoraggio e revisioni periodiche.
+It contains the trading system built in the book with the **SISTEMA** method
+(Structure, Investigation, Strategy, Test, Execution, Monitoring, Learning — in Italian
+Struttura, Indagine, Strategia, Test, Esecuzione, Monitoraggio, Apprendimento):
+data, long/short scanner, strategies, risk management, backtest with validation,
+paper trading, monitoring and periodic reviews.
 
-> 🚧 **Kit in costruzione.** Le parti disponibili e quelle in arrivo sono elencate in
-> [docs/STATO.md](docs/STATO.md). La prima versione utilizzabile comparirà nella pagina **Releases**.
+The code, the messages and the user interface are in English, so that the kit serves
+every edition of the book.
 
-> ⚠️ **Modalità paper per impostazione.** Il kit opera su un conto simulato.
-> Non è consulenza finanziaria e non garantisce alcun risultato.
-> Leggi [AVVERTENZE.md](AVVERTENZE.md) prima di usarlo.
+> 🚧 **Kit under construction.** The available parts and the upcoming ones are listed in
+> [docs/STATUS.md](docs/STATUS.md). The first usable version will appear on the **Releases** page.
 
-## Per chi è
+> ⚠️ **Paper mode by default.** The kit trades on a simulated account.
+> It is not financial advice and it does not guarantee any result.
+> Read [WARNINGS.md](WARNINGS.md) before using it.
 
-Per chi legge il libro. Ogni parte del kit corrisponde a un capitolo: il libro spiega
-che cosa fa, perché è fatta così e come verificarla. Senza il libro il kit è codice
-difficile da usare in sicurezza.
+## Who it is for
 
-## Che cosa ti serve
+For readers of the book. Each part of the kit matches a chapter: the book explains
+what it does, why it is built that way and how to check it. Without the book the kit is code
+that is hard to use safely.
 
-- un computer Windows 10/11 o macOS;
-- Python 3.11 o successivo (installazione guidata nel **capitolo 19**);
-- un conto **paper** gratuito presso il broker di riferimento (Appendice G);
-- facoltativo: una chiave API per l'assistente IA (Claude oppure OpenAI), con costi a tuo carico.
+## What you need
 
-## Avvio rapido
+- a Windows 10/11 or macOS computer;
+- Python 3.11 or later (guided installation in **chapter 19**);
+- a free **paper** account with the reference broker (Appendix G);
+- optional: an API key for the AI assistant (Claude or OpenAI), with costs at your expense.
 
-| Passo | Windows | macOS | Nel libro |
+## Quick start
+
+| Step | Windows | macOS | In the book |
 |---|---|---|---|
-| 1. Scarica lo zip dalla pagina **Releases** ed estrailo | — | — | cap. 19 |
-| 2. Installa | `installa.bat` | `installa.command` | cap. 4 |
-| 3. Configura le chiavi | `configura.bat` | `configura.command` | cap. 4 e App. G |
-| 4. Avvia l'interfaccia | `avvia.bat` | `avvia.command` | cap. 16 |
-| 5. Verifica che tutto funzioni | `test.bat` | `test.command` | cap. 4 |
+| 1. Download the zip from the **Releases** page and extract it | — | — | ch. 19 |
+| 2. Install | `install.bat` | `install.command` | ch. 4 |
+| 3. Configure the keys | `configure.bat` | `configure.command` | ch. 4 and App. G |
+| 4. Start the interface | `start.bat` | `start.command` | ch. 16 |
+| 5. Check that everything works | `test.bat` | `test.command` | ch. 4 |
 
-Su macOS, al primo avvio di un file `.command`, potrebbe servire:
-tasto destro → **Apri** → **Apri**.
+On macOS, the first time you open a `.command` file you may need:
+right click → **Open** → **Open**.
 
-## Struttura
+## Structure
 
 ```
-config/      impostazioni (settings.yaml, strategies.yaml, risk.yaml)
-src/tsystem/ il sistema, organizzato secondo SISTEMA
-scripts/     cicli serale e mattutino, pausa, avvii
-web/         interfaccia e pagina di configurazione
-tests/       test automatici
-docs/        architettura, stato, ipotesi, registri
+config/      settings (settings.yaml, strategies.yaml, risk.yaml)
+src/tsystem/ the system, organized according to SISTEMA
+scripts/     evening and morning cycles, pause, launchers
+web/         interface and configuration page
+tests/       automatic tests
+docs/        architecture, status, hypotheses, logs
 ```
 
-## Sicurezza
+## Security
 
-- Le chiavi stanno solo nel file `.env` sul tuo computer, mai nel repository né nei log.
-- La pagina di configurazione funziona solo sul tuo computer (127.0.0.1).
-- Il codice rifiuta il collegamento a un conto reale finché non superi il cancello
-  descritto nell'Appendice H.
+- The keys live only in the `.env` file on your computer, never in the repository or in the logs.
+- The configuration page works only on your computer (127.0.0.1).
+- The code refuses to connect to a live account until you pass the gate
+  described in Appendix H.
 
-## Aggiornamenti
+## Updates
 
-Le nuove versioni compaiono nella pagina **Releases**.
-Broker e servizi esterni cambiano nel tempo: verifica sempre la loro documentazione ufficiale.
+New versions appear on the **Releases** page.
+Brokers and external services change over time: always check their official documentation.
 
-## Licenza
+## License
 
-Uso personale. Vedi [LICENZA.md](LICENZA.md).
+Personal use. See [LICENSE.md](LICENSE.md).
 
 ---
 
-**Il libro:** «Trading algoritmico con l'IA», Ettore Marcolin.
+**The book:** «Trading algoritmico con l'IA», Ettore Marcolin.

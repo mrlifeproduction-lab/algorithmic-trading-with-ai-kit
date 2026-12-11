@@ -1,6 +1,6 @@
-"""Strategia del core: rotazione motore/rifugio con interruttore di trend (prompt 9.1).
+"""Core strategy: engine/safe rotation with a trend switch (prompt 9.1).
 
-Classe sottile: le regole stanno in signals/rules.py.
+Thin class: the rules live in signals/rules.py.
 """
 from __future__ import annotations
 
@@ -14,20 +14,20 @@ from tsystem.signals.rules import core_target
 
 @dataclass
 class CoreStrategy:
-    """Il core. `info` contiene id, tipo, stato e parametri."""
+    """The core. `info` contains id, type, state and parameters."""
 
     info: dict[str, Any]
     cfg: dict[str, Any] = field(repr=False)
 
     def signals(self, data: dict[str, pd.DataFrame], engine: str | None = None,
                 safe: str | None = None) -> pd.DataFrame:
-        """Target del core. Motore e rifugio vengono da strategies.yaml, salvo indicarli qui."""
+        """Target of the core. Engine and safe asset come from strategies.yaml, unless given here."""
         engine = engine or self.info["params"].get("engine")
         safe = safe or self.info["params"].get("safe")
         if not engine or not safe:
-            raise ValueError("Il core non ha ancora motore e rifugio: si scelgono nel prompt 13.1. "
-                             "Per una prova indica engine e safe esplicitamente.")
+            raise ValueError("The core has no engine and safe asset yet: they are chosen in prompt 13.1. "
+                             "For a trial pass engine and safe explicitly.")
         for ticker in (engine, safe):
             if ticker not in data:
-                raise KeyError(f"Mancano i prezzi di {ticker} per il core.")
+                raise KeyError(f"The prices of {ticker} are missing for the core.")
         return core_target(data[engine], data[safe], self.cfg)

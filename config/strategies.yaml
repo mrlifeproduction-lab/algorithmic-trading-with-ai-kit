@@ -1,49 +1,51 @@
-# Strategie del sistema. All'inizio è vuoto: si riempie nei capitoli 8 e 13.
+# Strategies of the system. At the start it is empty: it is filled in chapters 8 and 13.
 #
-# Ogni strategia si descrive con una scheda a sette parti:
-#   1. mercato   — su quali strumenti opera
-#   2. setup     — la condizione di contesto che rende possibile un'operazione
-#   3. filtro    — la condizione che esclude i casi da evitare (per esempio il regime)
-#   4. entrata   — quando si entra, decisa alla chiusura ed eseguita all'apertura successiva
-#   5. uscita    — quando si esce
-#   6. stop      — la perdita massima accettata sulla singola operazione
-#   7. dimensione — quanto capitale si impegna
+# Each strategy is described by a card with seven parts:
+#   1. market   — which instruments it trades
+#   2. setup    — the context condition that makes a trade possible
+#   3. filter   — the condition that excludes the cases to avoid (for example the regime)
+#   4. entry    — when to enter, decided at the close and executed at the next open
+#   5. exit     — when to exit
+#   6. stop     — the maximum loss accepted on a single trade
+#   7. size     — how much capital is committed
 #
-# core: la componente lenta del conto (rotazione motore/rifugio), capitolo 13.
-# sleeves: i satelliti, strategie brevi e sostituibili, capitoli 8 e 13.
+# core: the slow component of the account (engine/safe-asset rotation), chapter 13.
+# sleeves: the satellite strategies, short and replaceable, chapters 8 and 13.
 #
-# SCHEDE DI ESEMPIO del libro (capitoli 8 e 9). Sono "candidata" e disattivate (enabled: false):
-# NON operano e NON sono raccomandazioni. Tutti i numeri sono valori di partenza ESEMPIO.
-# Puoi tenerle, modificarle o sostituirle con le tue schede (prompt 8.1).
+# EXAMPLE CARDS of the book (chapters 8 and 9). They are "candidate" and switched off (enabled: false):
+# they do NOT trade and they are NOT recommendations. All numbers are EXAMPLE starting values.
+# You can keep them, change them or replace them with your own cards (prompt 8.1).
+#
+# Allowed states: candidate, active, observation, review, out.
 
 core:
-  engine: null             # ticker del motore: si sceglie nel prompt 13.1
-  safe: null               # ticker del rifugio: si sceglie nel prompt 13.1
-  trend_sma: 200           # ESEMPIO, uguale a regimes.trend_sma
-  trend_buffer_pct: 0.0    # ESEMPIO
-  state: candidata
+  engine: null             # engine ticker: chosen in prompt 13.1
+  safe: null               # safe-asset ticker: chosen in prompt 13.1
+  trend_sma: 200           # EXAMPLE, equal to regimes.trend_sma
+  trend_buffer_pct: 0.0    # EXAMPLE
+  state: candidate
 
 sleeves:
-  - id: dip_rsi2_esempio
-    type: dip_buy          # acquisto dopo un calo rapido, solo in trend rialzista
-    tickers: []            # vuoto finché non si compila l'abbinamento (prompt 8.2)
-    params:                # valori di partenza ESEMPIO
+  - id: dip_rsi2_example
+    type: dip_buy          # buy after a quick drop, only in an uptrend
+    tickers: []            # empty until the pairing is filled in (prompt 8.2)
+    params:                # EXAMPLE starting values
       rsi_period: 2
       entry_below: 10
       exit_above: 70
       trend_sma: 200
       max_hold_days: 10
-    stop_pct: 5            # perdita massima per operazione, in % del prezzo di entrata (ESEMPIO)
-    enabled: false         # resta false fino ai test
-    state: candidata
+    stop_pct: 5            # maximum loss per trade, in % of the entry price (EXAMPLE)
+    enabled: false         # stays false until the tests
+    state: candidate
 
-  - id: breakout_50_20_esempio
-    type: breakout         # acquisto su nuovo massimo a 50 giorni, solo in trend rialzista
+  - id: breakout_50_20_example
+    type: breakout         # buy on a new 50-day high, only in an uptrend
     tickers: []
-    params:                # valori di partenza ESEMPIO
+    params:                # EXAMPLE starting values
       breakout_lookback: 50
       exit_lookback: 20
       trend_sma: 200
-    stop_pct: 5            # ESEMPIO
+    stop_pct: 5            # EXAMPLE
     enabled: false
-    state: candidata
+    state: candidate

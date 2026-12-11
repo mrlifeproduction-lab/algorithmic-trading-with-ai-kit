@@ -1,12 +1,12 @@
-"""Generatori di prezzi SINTETICI per il collaudo del backtester (prompt 11.3).
+"""Generators of SYNTHETIC prices for the backtester acceptance test (prompt 11.3).
 
-Prezzi inventati, deterministici (seme fisso), di cui conosciamo la risposta giusta.
-Costruzione di ogni giorno t:
-  apertura_t = chiusura_{t−1} × (1 + gap_t)          gap notturno, media zero, dev.std = 0,3 × daily_vol
-  chiusura_t = apertura_t × (1 + intraday_t)          movimento di giornata, dev.std = radice(1 − 0,09) × daily_vol
-In questo modo la variabilità totale da chiusura a chiusura vale circa daily_vol, e il gap notturno
-permette di scoprire un motore che eseguisse alla chiusura di t invece che all'apertura di t+1.
-Massimo e minimo: high = max(apertura, chiusura) × (1 + |rumore|), low = min(apertura, chiusura) × (1 − |rumore|).
+Made-up, deterministic prices (fixed seed), for which we know the right answer.
+Construction of every day t:
+  open_t  = close_{t−1} × (1 + gap_t)          overnight gap, zero mean, std = 0.3 × daily_vol
+  close_t = open_t × (1 + intraday_t)          move of the day, std = sqrt(1 − 0.09) × daily_vol
+In this way the total close-to-close variability is about daily_vol, and the overnight gap
+exposes an engine that executed at the close of t instead of at the open of t+1.
+High and low: high = max(open, close) × (1 + |noise|), low = min(open, close) × (1 − |noise|).
 """
 from __future__ import annotations
 
@@ -15,91 +15,91 @@ import math
 import numpy as np
 import pandas as pd
 
-QUOTA_GAP = 0.3          # dev.std del gap notturno come frazione di daily_vol
-PREZZO_INIZIALE = 100.0
-INIZIO = "2000-01-03"
+GAP_SHARE = 0.3          # std of the overnight gap as a fraction of daily_vol
+INITIAL_PRICE = 100.0
+START = "2000-01-03"
 
 
-def _serie(n_days: int, daily_vol: float, seed: int, drift: float = 0.0,
-           extra_intraday: np.ndarray | None = None) -> pd.DataFrame:
+def _series(n_days: int, daily_vol: float, seed: int, drift: float = 0.0,
+            extra_intraday: np.ndarray | None = None) -> pd.DataFrame:
     if n_days < 2:
-        raise ValueError("Servono almeno 2 giorni.")
+        raise ValueError("At least 2 days are needed.")
     if daily_vol <= 0:
-        raise ValueError("daily_vol deve essere positiva.")
+        raise ValueError("daily_vol must be positive.")
     rng = np.random.default_rng(seed)
-    vol_gap = QUOTA_GAP * daily_vol
-    vol_giorno = math.sqrt(1 - QUOTA_GAP ** 2) * daily_vol
-    gap = rng.normal(0.0, vol_gap, n_days)
+    gap_vol = GAP_SHARE * daily_vol
+    day_vol = math.sqrt(1 - GAP_SHARE ** 2) * daily_vol
+    gap = rng.normal(0.0, gap_vol, n_days)
     gap[0] = 0.0
-    intraday = rng.normal(drift, vol_giorno, n_days)
+    intraday = rng.normal(drift, day_vol, n_days)
     if extra_intraday is not None:
         intraday = intraday + extra_intraday
-    ombra = np.abs(rng.normal(0.0, 0.3 * daily_vol, (2, n_days)))
-    apertura = np.empty(n_days)
-    chiusura = np.empty(n_days)
-    precedente = PREZZO_INIZIALE
+    shadow = np.abs(rng.normal(0.0, 0.3 * daily_vol, (2, n_days)))
+    opens = np.empty(n_days)
+    closes = np.empty(n_days)
+    previous = INITIAL_PRICE
     for t in range(n_days):
-        apertura[t] = precedente * (1 + gap[t])
-        chiusura[t] = apertura[t] * (1 + intraday[t])
-        precedente = chiusura[t]
-    high = np.maximum(apertura, chiusura) * (1 + ombra[0])
-    low = np.minimum(apertura, chiusura) * (1 - ombra[1])
-    indice = pd.bdate_range(INIZIO, periods=n_days)
-    return pd.DataFrame({"open": apertura, "high": high, "low": low, "close": chiusura,
-                         "volume": 1_000_000.0}, index=indice)
+        opens[t] = previous * (1 + gap[t])
+        closes[t] = opens[t] * (1 + intraday[t])
+        previous = closes[t]
+    high = np.maximum(opens, closes) * (1 + shadow[0])
+    low = np.minimum(opens, closes) * (1 - shadow[1])
+    index = pd.bdate_range(START, periods=n_days)
+    return pd.DataFrame({"open": opens, "high": high, "low": low, "close": closes,
+                         "volume": 1_000_000.0}, index=index)
 
 
 def random_walk(n_days: int, daily_vol: float, seed: int, drift: float = 0.0) -> pd.DataFrame:
-    """Puro rumore (con eventuale deriva giornaliera `drift` sul movimento di giornata)."""
-    return _serie(n_days, daily_vol, seed, drift)
+    """Pure noise (with an optional daily `drift` on the move of the day)."""
+    return _series(n_days, daily_vol, seed, drift)
 
 
 def spaced_events(n_days: int, n_events: int, min_gap: int, seed: int, first: int = 1,
                   last_margin: int = 0) -> np.ndarray:
-    """Giorni di evento scelti IN ANTICIPO e a caso, distanziati di almeno `min_gap` giorni.
+    """Event days chosen IN ADVANCE and at random, at least `min_gap` days apart.
 
-    Non dipendono dai prezzi. Gli eventi stanno tra `first` e n_days − 1 − last_margin.
+    They do not depend on prices. The events lie between `first` and n_days − 1 − last_margin.
     """
     rng = np.random.default_rng(seed)
-    spazio = n_days - 1 - last_margin - first
-    libero = spazio - (n_events - 1) * min_gap
-    if libero < n_events:
-        raise ValueError("Troppi eventi per la lunghezza della serie.")
-    scelti = np.sort(rng.choice(libero, size=n_events, replace=False))
-    return first + scelti + np.arange(n_events) * min_gap
+    space = n_days - 1 - last_margin - first
+    free = space - (n_events - 1) * min_gap
+    if free < n_events:
+        raise ValueError("Too many events for the length of the series.")
+    chosen = np.sort(rng.choice(free, size=n_events, replace=False))
+    return first + chosen + np.arange(n_events) * min_gap
 
 
 def planted_edge(n_days: int, daily_vol: float, event_days: np.ndarray | list[int], hold_days: int,
                  extra_daily_return: float, seed: int) -> tuple[pd.DataFrame, pd.Series]:
-    """Come random_walk, ma nei giorni t+1 … t+hold_days dopo ogni evento il movimento di giornata
-    riceve in più `extra_daily_return` (il «vantaggio piantato»).
+    """Like random_walk, but on days t+1 … t+hold_days after each event the move of the day
+    receives an extra `extra_daily_return` (the «planted edge»).
 
-    Restituisce (prezzi, segnali): segnali vale 1 nei giorni di evento e 0 altrove, decisi alla
-    chiusura dell'evento. Gli eventi sono scelti prima e non dipendono dai prezzi.
+    Returns (prices, signals): signals is 1 on the event days and 0 elsewhere, decided at the
+    close of the event. The events are chosen beforehand and do not depend on prices.
     """
     extra = np.zeros(n_days)
-    eventi = np.asarray(event_days, dtype=int)
-    for e in eventi:
+    events = np.asarray(event_days, dtype=int)
+    for e in events:
         extra[e + 1:min(n_days, e + 1 + hold_days)] += extra_daily_return
-    prezzi = _serie(n_days, daily_vol, seed, 0.0, extra)
-    segnali = pd.Series(0, index=prezzi.index, dtype=int)
-    segnali.iloc[eventi] = 1
-    return prezzi, segnali
+    prices = _series(n_days, daily_vol, seed, 0.0, extra)
+    signals = pd.Series(0, index=prices.index, dtype=int)
+    signals.iloc[events] = 1
+    return prices, signals
 
 
 def hold_weights(signals: pd.Series, hold_days: int, weight: float) -> pd.Series:
-    """Pesi target: `weight` dal giorno dell'evento per hold_days chiusure, poi 0.
+    """Target weights: `weight` from the event day for hold_days closes, then 0.
 
-    Con evento alla chiusura di t: entrata all'apertura di t+1, peso 0 deciso alla chiusura di
-    t+hold_days, uscita all'apertura di t+hold_days+1. La posizione vive i movimenti di giornata
-    dei giorni t+1 … t+hold_days (quelli con il vantaggio piantato).
+    With an event at the close of t: entry at the open of t+1, weight 0 decided at the close of
+    t+hold_days, exit at the open of t+hold_days+1. The position lives through the day moves
+    of days t+1 … t+hold_days (the ones with the planted edge).
     """
-    pesi = np.zeros(len(signals))
+    weights = np.zeros(len(signals))
     for e in np.flatnonzero(signals.to_numpy() == 1):
-        pesi[e:e + hold_days] = weight
-    return pd.Series(pesi, index=signals.index)
+        weights[e:e + hold_days] = weight
+    return pd.Series(weights, index=signals.index)
 
 
 def multi_ticker(tickers: list[str], n_days: int, daily_vol: float, seed: int) -> dict[str, pd.DataFrame]:
-    """Più ticker con calendari identici (semi diversi e ripetibili)."""
+    """Several tickers with identical calendars (different, repeatable seeds)."""
     return {t: random_walk(n_days, daily_vol, seed + i) for i, t in enumerate(tickers)}

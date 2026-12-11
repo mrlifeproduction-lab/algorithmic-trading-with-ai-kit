@@ -1,11 +1,11 @@
-"""Assemblaggio del conto (prompt 13.3): dal registro ai componenti del motore.
+"""Account assembly (prompt 13.3): from the registry to the engine components.
 
-Entrano nel conto:
-- il core, se ha stato «attiva» o «in_osservazione» e motore e rifugio compilati;
-- i satelliti con enabled: true e stato «attiva».
-I pesi si calcolano con gli STESSI moduli del sistema operativo: signals/rules.py (tramite la mappa
-dei satelliti), analysis/regimes.py e portfolio/sizing.target_weights, tutti insieme, così il tetto
-per ticker e il divieto di leva valgono sul conto intero. Nessuna regola è ricopiata qui.
+The account includes:
+- the core, if its state is «active» or «observation» and engine and safe asset are filled in;
+- the sleeves with enabled: true and state «active».
+The weights are computed with the SAME modules as the operating system: signals/rules.py (through the
+sleeve map), analysis/regimes.py and portfolio/sizing.target_weights, all together, so the cap
+per ticker and the no-leverage rule apply to the whole account. No rule is copied here.
 """
 from __future__ import annotations
 
@@ -18,30 +18,30 @@ from tsystem.analysis.regimes import regime_table
 from tsystem.backtest.engine import Component
 from tsystem.portfolio.sizing import target_weights
 
-FunzioniSegnale = dict[str, Callable[[pd.DataFrame, dict[str, Any]], pd.DataFrame]]
+SignalFunctions = dict[str, Callable[[pd.DataFrame, dict[str, Any]], pd.DataFrame]]
 
 
-class ContoVuoto(ValueError):
-    """Nel registro non c'è nessun componente da assemblare."""
+class EmptyAccount(ValueError):
+    """There is no component to assemble in the registry."""
 
 
 def active_core(cfg: dict[str, Any]) -> dict[str, Any] | None:
-    """Il blocco core se entra nel conto, altrimenti None."""
+    """The core block if it enters the account, otherwise None."""
     core = (cfg.get("strategies") or {}).get("core") or {}
-    if core.get("state") in ("attiva", "in_osservazione") and core.get("engine") and core.get("safe"):
+    if core.get("state") in ("active", "observation") and core.get("engine") and core.get("safe"):
         return core
     return None
 
 
 def active_sleeves(cfg: dict[str, Any]) -> list[dict[str, Any]]:
-    """I satelliti accesi e «attiva», validati dal registro."""
+    """The sleeves switched on and «active», validated by the registry."""
     from tsystem.strategies.registry import load_strategies
-    _, satelliti = load_strategies(cfg)
-    return [s.info for s in satelliti if s.info.get("enabled") and s.info.get("state") == "attiva"]
+    _, sleeves = load_strategies(cfg)
+    return [s.info for s in sleeves if s.info.get("enabled") and s.info.get("state") == "active"]
 
 
 def needed_tickers(cfg: dict[str, Any]) -> list[str]:
-    """Ticker che servono al conto (core e satelliti attivi)."""
+    """Tickers needed by the account (core and active sleeves)."""
     tickers: set[str] = set()
     core = active_core(cfg)
     if core:
@@ -52,42 +52,42 @@ def needed_tickers(cfg: dict[str, Any]) -> list[str]:
 
 
 def assemble_components(cfg: dict[str, Any], data: dict[str, pd.DataFrame],
-                        signal_functions: FunzioniSegnale | None = None,
+                        signal_functions: SignalFunctions | None = None,
                         only_core: bool = False) -> tuple[list[Component], list[str]]:
-    """Componenti del motore dal registro. Restituisce (componenti, messaggi del sizing).
+    """Engine components from the registry. Returns (components, sizing messages).
 
-    only_core=True assembla il solo core (serve al riferimento «solo core»).
-    Solleva ContoVuoto se non c'è nulla da assemblare.
+    only_core=True assembles the core alone (needed by the «core only» benchmark).
+    Raises EmptyAccount if there is nothing to assemble.
     """
     from tsystem.signals.rules import core_target
     if signal_functions is None:
-        from tsystem.strategies.sleeves import FUNZIONI_SEGNALE as signal_functions
+        from tsystem.strategies.sleeves import SIGNAL_FUNCTIONS as signal_functions
     core = active_core(cfg)
-    satelliti = [] if only_core else active_sleeves(cfg)
-    if core is None and not satelliti:
-        raise ContoVuoto("Il conto è vuoto: nessun core «attiva»/«in_osservazione» e nessun satellite acceso e "
-                         "«attiva» nel registro (prompt 13.1 e 13.2).")
+    sleeves = [] if only_core else active_sleeves(cfg)
+    if core is None and not sleeves:
+        raise EmptyAccount("The account is empty: no «active»/«observation» core and no sleeve switched on and "
+                           "«active» in the registry (prompts 13.1 and 13.2).")
     ct = None
-    regimi: dict[str, pd.DataFrame] = {}
+    regimes: dict[str, pd.DataFrame] = {}
     if core is not None:
         e, s = str(core["engine"]).upper(), str(core["safe"]).upper()
         ct = core_target(data[e], data[s], cfg)
-        regimi |= {e: regime_table(data[e], cfg), s: regime_table(data[s], cfg)}
-    segnali: dict[str, dict[str, pd.DataFrame]] = {}
-    for info in satelliti:
+        regimes |= {e: regime_table(data[e], cfg), s: regime_table(data[s], cfg)}
+    signals: dict[str, dict[str, pd.DataFrame]] = {}
+    for info in sleeves:
         if info["type"] not in signal_functions:
-            raise NotImplementedError(f"Tipo «{info['type']}» senza regole in signals/rules.py.")
-        segnali[info["id"]] = {}
+            raise NotImplementedError(f"Type «{info['type']}» has no rules in signals/rules.py.")
+        signals[info["id"]] = {}
         for t in info["tickers"]:
             t = str(t).upper()
-            segnali[info["id"]][t] = signal_functions[info["type"]](data[t], info["params"])
-            regimi.setdefault(t, regime_table(data[t], cfg))
-    cfg_calc = copy.deepcopy(cfg)
-    cfg_calc["strategies"] = {"core": core, "sleeves": satelliti}
-    pesi = target_weights(ct, segnali, regimi, cfg_calc)
-    componenti = []
+            signals[info["id"]][t] = signal_functions[info["type"]](data[t], info["params"])
+            regimes.setdefault(t, regime_table(data[t], cfg))
+    calc_cfg = copy.deepcopy(cfg)
+    calc_cfg["strategies"] = {"core": core, "sleeves": sleeves}
+    weights = target_weights(ct, signals, regimes, calc_cfg)
+    components = []
     if core is not None:
-        componenti.append(Component("core", pesi["core"], None))
-    for info in satelliti:
-        componenti.append(Component(info["id"], pesi["sleeves"][info["id"]], info.get("stop_pct")))
-    return componenti, pesi["messaggi"]
+        components.append(Component("core", weights["core"], None))
+    for info in sleeves:
+        components.append(Component(info["id"], weights["sleeves"][info["id"]], info.get("stop_pct")))
+    return components, weights["messages"]

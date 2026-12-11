@@ -1,18 +1,18 @@
-"""L'imbuto di validazione (prompt 12.3): una sequenza di cancelli, nell'ordine.
+"""The validation funnel (prompt 12.3): a sequence of gates, in order.
 
-  G1 verifiche minime (sette verifiche, 12.2)
-  G2 test dei vicini (12.2)
-  G3 costi raddoppiati (12.6)
+  G1 minimum checks (seven checks, 12.2)
+  G2 neighbor test (12.2)
+  G3 doubled costs (12.6)
   G4 walk-forward (12.4)
   G5 Monte Carlo (12.5)
-  G6 finestra bloccata (13.x, una lettura registrata)
+  G6 lock window (13.x, one recorded read)
 
-Una strategia passa dal primo all'ultimo; al primo cancello NON superato esce («scartata»), con
-il motivo scritto. Un cancello non ancora implementato risulta «non disponibile» e NON vale come
-superato: finché ce n'è uno, l'esito è «in corso», mai «ammessa».
-«Ammessa all'imbuto» = G1–G5 superati e G6 non ancora letto: NON significa «validata».
-L'imbuto non legge MAI la finestra bloccata.
-I prompt successivi aggiungono i loro cancelli con register_gate, senza toccare il resto.
+A strategy goes from the first to the last; at the first gate NOT passed it leaves («rejected»), with
+the reason written down. A gate not yet implemented results «not available» and does NOT count as
+passed: as long as there is one, the outcome is «in progress», never «admitted».
+«Admitted to the funnel» = G1–G5 passed and G6 not yet read: it does NOT mean «validated».
+The funnel NEVER reads the lock window.
+Later prompts add their gates with register_gate, without touching the rest.
 """
 from __future__ import annotations
 
@@ -24,246 +24,248 @@ from typing import Any, Callable
 
 import pandas as pd
 
-from tsystem.backtest.collaudo import require_validated_backtester
-from tsystem.backtest.minimum_checks import SUPERATA, all_passed, minimum_checks
+from tsystem.backtest.acceptance import require_validated_backtester
+from tsystem.backtest.minimum_checks import PASSED, all_passed, minimum_checks
 from tsystem.backtest.validation import neighbors_test, strategy_backtest
-from tsystem.config.config import RADICE
+from tsystem.config.config import ROOT
 from tsystem.learning.experiment_log import log_experiment, trials_for
 
-ORDINE = ["G1", "G2", "G3", "G4", "G5", "G6"]
-ESITI = ("superato", "non superato", "non disponibile")
+ORDER = ["G1", "G2", "G3", "G4", "G5", "G6"]
+OUTCOMES = ("passed", "failed", "not available")
 
 
 @dataclass
 class Gate:
-    """Un cancello: codice (G1…G6), nome, se è obbligatorio e la funzione che lo valuta.
+    """A gate: code (G1…G6), name, whether it is mandatory and the function that evaluates it.
 
-    La funzione riceve il contesto (dizionario con scheda, cfg, dati, radice…) e restituisce
-    {"esito": uno di ESITI, "valori": {...}, "soglie": {...}, "motivo": testo}.
+    The function receives the context (dictionary with card, cfg, data, root…) and returns
+    {"outcome": one of OUTCOMES, "values": {...}, "thresholds": {...}, "reason": text}.
     """
-    codice: str
-    nome: str
-    obbligatorio: bool
-    funzione: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    code: str
+    name: str
+    mandatory: bool
+    function: Callable[[dict[str, Any]], dict[str, Any]] | None = None
 
 
-_CANCELLI: dict[str, Gate] = {}
+_GATES: dict[str, Gate] = {}
 
 
 def register_gate(gate: Gate) -> None:
-    """Registra (o sostituisce) un cancello. L'ordine resta sempre G1 → G6."""
-    if gate.codice not in ORDINE:
-        raise ValueError(f"Codice di cancello sconosciuto: «{gate.codice}». Ammessi: {', '.join(ORDINE)}.")
-    _CANCELLI[gate.codice] = gate
+    """Registers (or replaces) a gate. The order always stays G1 → G6."""
+    if gate.code not in ORDER:
+        raise ValueError(f"Unknown gate code: «{gate.code}». Allowed: {', '.join(ORDER)}.")
+    _GATES[gate.code] = gate
 
 
 def gates() -> list[Gate]:
-    """Cancelli registrati, nell'ordine dell'imbuto."""
-    return [_CANCELLI[c] for c in ORDINE if c in _CANCELLI]
+    """Registered gates, in the order of the funnel."""
+    return [_GATES[c] for c in ORDER if c in _GATES]
 
 
-def _non_disponibile(motivo: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    def funzione(_contesto: dict[str, Any]) -> dict[str, Any]:
-        return {"esito": "non disponibile", "valori": {}, "soglie": {}, "motivo": motivo}
-    return funzione
+def _not_available(reason: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    def function(_context: dict[str, Any]) -> dict[str, Any]:
+        return {"outcome": "not available", "values": {}, "thresholds": {}, "reason": reason}
+    return function
 
 
-# ---------- G1 e G2 ----------
+# ---------- G1 and G2 ----------
 
-def _g1(contesto: dict[str, Any]) -> dict[str, Any]:
-    r = strategy_backtest(contesto["scheda"], contesto["cfg"], contesto["dati"],
-                          signal_functions=contesto.get("signal_functions"))
-    tab = minimum_checks(r, contesto["cfg"])
-    contesto["backtest"] = r
-    falliti = tab[tab["esito"] != SUPERATA]
-    return {"esito": "superato" if all_passed(tab) else "non superato",
-            "valori": {row["verifica"]: (row["valore"] if not isinstance(row["valore"], float)
-                                         else round(row["valore"], 4)) for _, row in tab.iterrows()},
-            "soglie": dict(zip(tab["verifica"], tab["soglia"])),
-            "motivo": "tutte e sette superate" if falliti.empty else
-            "; ".join(f"{r['verifica']}: {r['esito']}" for _, r in falliti.iterrows())}
-
-
-def _g2(contesto: dict[str, Any]) -> dict[str, Any]:
-    out = neighbors_test(contesto["scheda"], contesto["cfg"], contesto["dati"],
-                         signal_functions=contesto.get("signal_functions"), radice=contesto.get("radice"))
-    return {"esito": "superato" if out["esito"] == "collina" else "non superato",
-            "valori": {"esito vicini": out["esito"], "vicini superati (%)": round(out["pct_vicini_superati"], 2),
-                       "mediana rendimento/drawdown (% base)": None if pd.isna(out["mediana_rapporto_pct"])
-                       else round(out["mediana_rapporto_pct"], 2), "vicini provati": out["tentativi"]},
-            "soglie": out["soglie"],
-            "motivo": out["esito"] + ("" if not out["note"] else " — " + " ".join(out["note"]))}
+def _g1(context: dict[str, Any]) -> dict[str, Any]:
+    r = strategy_backtest(context["card"], context["cfg"], context["data"],
+                          signal_functions=context.get("signal_functions"))
+    tab = minimum_checks(r, context["cfg"])
+    context["backtest"] = r
+    failed = tab[tab["outcome"] != PASSED]
+    return {"outcome": "passed" if all_passed(tab) else "failed",
+            "values": {row["check"]: (row["value"] if not isinstance(row["value"], float)
+                                      else round(row["value"], 4)) for _, row in tab.iterrows()},
+            "thresholds": dict(zip(tab["check"], tab["threshold"])),
+            "reason": "all seven passed" if failed.empty else
+            "; ".join(f"{r['check']}: {r['outcome']}" for _, r in failed.iterrows())}
 
 
-def _g4(contesto: dict[str, Any]) -> dict[str, Any]:
+def _g2(context: dict[str, Any]) -> dict[str, Any]:
+    out = neighbors_test(context["card"], context["cfg"], context["data"],
+                         signal_functions=context.get("signal_functions"), root=context.get("root"))
+    return {"outcome": "passed" if out["outcome"] == "hill" else "failed",
+            "values": {"neighbor outcome": out["outcome"],
+                       "neighbors passed (%)": round(out["pct_neighbors_passed"], 2),
+                       "median return/drawdown (% of base)": None if pd.isna(out["median_ratio_pct"])
+                       else round(out["median_ratio_pct"], 2), "neighbors tried": out["trials"]},
+            "thresholds": out["thresholds"],
+            "reason": out["outcome"] + ("" if not out["notes"] else " — " + " ".join(out["notes"]))}
+
+
+def _g4(context: dict[str, Any]) -> dict[str, Any]:
     """G4 walk-forward (prompt 12.4)."""
     from tsystem.backtest.walkforward import walkforward_test
-    out = walkforward_test(contesto["scheda"], contesto["cfg"], contesto["dati"],
-                           signal_functions=contesto.get("signal_functions"), radice=contesto.get("radice"))
-    peggiore = out["peggiore"]
-    return {"esito": "superato" if out["esito"] == "superato" else "non superato",
-            "valori": {"tratti valutabili": out["valutabili"], "tratti superati": out["superati"],
-                       "superati (%)": round(out["pct_superati"], 2),
-                       "tratto peggiore": None if peggiore is None else
-                       f"{peggiore['inizio']}→{peggiore['fine']}: {peggiore['rendimento_netto_pct']:.2f}%"},
-            "soglie": out["soglie"], "motivo": out["esito"]}
+    out = walkforward_test(context["card"], context["cfg"], context["data"],
+                           signal_functions=context.get("signal_functions"), root=context.get("root"))
+    worst = out["worst"]
+    return {"outcome": "passed" if out["outcome"] == "passed" else "failed",
+            "values": {"evaluable segments": out["evaluable"], "segments passed": out["passed"],
+                       "passed (%)": round(out["pct_passed"], 2),
+                       "worst segment": None if worst is None else
+                       f"{worst['start']}→{worst['end']}: {worst['net_return_pct']:.2f}%"},
+            "thresholds": out["thresholds"], "reason": out["outcome"]}
 
 
-def _g5(contesto: dict[str, Any]) -> dict[str, Any]:
+def _g5(context: dict[str, Any]) -> dict[str, Any]:
     """G5 Monte Carlo (prompt 12.5)."""
     from tsystem.backtest.montecarlo import montecarlo_test
-    out = montecarlo_test(contesto["scheda"], contesto["cfg"], contesto["dati"],
-                          signal_functions=contesto.get("signal_functions"), radice=contesto.get("radice"))
+    out = montecarlo_test(context["card"], context["cfg"], context["data"],
+                          signal_functions=context.get("signal_functions"), root=context.get("root"))
     sim = out["sim"] or {}
-    return {"esito": "superato" if out["esito"] == "superato" else "non superato",
-            "valori": {"trade": out["n_trade"], "drawdown p95 (%)": round(sim.get("dd_p95", float("nan")), 2),
-                       "campioni positivi (%)": round(sim.get("positivi_pct", float("nan")), 2),
-                       "peggior drawdown testato (%)": round(out["peggior_dd_testato"], 2)},
-            "soglie": out["soglie"], "motivo": out["esito"] + " — " + out["ipotesi"]}
+    return {"outcome": "passed" if out["outcome"] == "passed" else "failed",
+            "values": {"trades": out["n_trades"], "drawdown p95 (%)": round(sim.get("dd_p95", float("nan")), 2),
+                       "positive samples (%)": round(sim.get("positive_pct", float("nan")), 2),
+                       "worst drawdown tested (%)": round(out["worst_dd_tested"], 2)},
+            "thresholds": out["thresholds"], "reason": out["outcome"] + " — " + out["assumption"]}
 
 
-def _g3(contesto: dict[str, Any]) -> dict[str, Any]:
-    """G3 costi raddoppiati (prompt 12.6)."""
+def _g3(context: dict[str, Any]) -> dict[str, Any]:
+    """G3 doubled costs (prompt 12.6)."""
     from tsystem.backtest.stress import cost_stress_test
-    out = cost_stress_test(contesto["scheda"], contesto["cfg"], contesto["dati"],
-                           signal_functions=contesto.get("signal_functions"), radice=contesto.get("radice"))
-    pareggio = out["pareggio_moltiplicatore"]
-    return {"esito": out["esito"],
-            "valori": {"costo di pareggio (moltiplicatore)": round(pareggio, 3) if isinstance(pareggio, float)
-                       else pareggio, "stesso numero di trade": out["stessi_trade"]},
-            "soglie": out["soglie"], "motivo": out["motivo"]}
+    out = cost_stress_test(context["card"], context["cfg"], context["data"],
+                           signal_functions=context.get("signal_functions"), root=context.get("root"))
+    breakeven = out["breakeven_multiplier"]
+    return {"outcome": out["outcome"],
+            "values": {"break-even cost (multiplier)": round(breakeven, 3) if isinstance(breakeven, float)
+                       else breakeven, "same number of trades": out["same_trades"]},
+            "thresholds": out["thresholds"], "reason": out["reason"]}
 
 
-register_gate(Gate("G1", "verifiche minime", True, _g1))
-register_gate(Gate("G2", "test dei vicini", True, _g2))
-register_gate(Gate("G3", "costi raddoppiati", True, _g3))
+register_gate(Gate("G1", "minimum checks", True, _g1))
+register_gate(Gate("G2", "neighbor test", True, _g2))
+register_gate(Gate("G3", "doubled costs", True, _g3))
 register_gate(Gate("G4", "walk-forward", True, _g4))
 register_gate(Gate("G5", "Monte Carlo", True, _g5))
-def _g6(contesto: dict[str, Any]) -> dict[str, Any]:
-    """G6 finestra bloccata (prompt 13.2). NON legge mai la finestra bloccata.
 
-    Riporta soltanto l'esito di una lettura GIÀ registrata nel registro degli accessi (la lettura
-    si fa con scripts/run_satellite_search.py --step D, dopo il criterio e il consenso). Se nessuna
-    lettura è registrata, G6 resta «non disponibile»: altrimenti ogni esecuzione dell'imbuto
-    consumerebbe una lettura.
+
+def _g6(context: dict[str, Any]) -> dict[str, Any]:
+    """G6 lock window (prompt 13.2). It NEVER reads the lock window.
+
+    It only reports the outcome of a read ALREADY recorded in the access ledger (the read
+    is done with scripts/run_satellite_search.py --step D, after the criterion and the consent). If no
+    read is recorded, G6 stays «not available»: otherwise every run of the funnel
+    would consume a read.
     """
     from tsystem.backtest.satellite_search import lock_outcome
-    testo = lock_outcome(contesto["cfg"], contesto["scheda"]["id"], contesto.get("radice"))
-    if testo is None or testo == "in corso":
-        return {"esito": "non disponibile", "valori": {}, "soglie": {},
-                "motivo": "nessuna lettura registrata della finestra bloccata (si legge una volta, nel 13.2)"}
-    if testo.startswith("superato"):
-        esito = "superato"
-    elif testo.startswith("non superato"):
-        esito = "non superato"
+    text = lock_outcome(context["cfg"], context["card"]["id"], context.get("root"))
+    if text is None or text == "in progress":
+        return {"outcome": "not available", "values": {}, "thresholds": {},
+                "reason": "no recorded read of the lock window (it is read once, in 13.2)"}
+    if text.startswith("passed"):
+        outcome = "passed"
+    elif text.startswith("failed"):
+        outcome = "failed"
     else:
-        esito = "non disponibile"  # «non decidibile»: resta in panchina
-    return {"esito": esito, "valori": {"lettura registrata": testo}, "soglie": {}, "motivo": testo}
+        outcome = "not available"  # «not decidable»: stays on the bench
+    return {"outcome": outcome, "values": {"recorded read": text}, "thresholds": {}, "reason": text}
 
 
-register_gate(Gate("G6", "finestra bloccata", True, _g6))
+register_gate(Gate("G6", "lock window", True, _g6))
 
 
-# ---------- esecuzione ----------
+# ---------- run ----------
 
 @dataclass
 class FunnelReport:
-    strategia: str
-    cancelli: list[dict[str, Any]] = field(default_factory=list)
-    esito: str = "in corso"
-    uscita: str | None = None
-    motivo: str = ""
-    tentativi: int = 0
-    data: str = ""
+    strategy: str
+    gates: list[dict[str, Any]] = field(default_factory=list)
+    outcome: str = "in progress"
+    exit_gate: str | None = None
+    reason: str = ""
+    trials: int = 0
+    date: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        return {"strategia": self.strategia, "data": self.data, "esito": self.esito, "uscita": self.uscita,
-                "motivo": self.motivo, "tentativi": self.tentativi, "cancelli": self.cancelli}
+        return {"strategy": self.strategy, "date": self.date, "outcome": self.outcome, "exit_gate": self.exit_gate,
+                "reason": self.reason, "trials": self.trials, "gates": self.gates}
 
 
-def _esito_finale(cancelli: list[dict[str, Any]]) -> tuple[str, str | None, str]:
-    """Esito dell'imbuto dalle righe dei cancelli eseguiti."""
-    for c in cancelli:
-        if c["esito"] == "non superato":
-            return "scartata", c["codice"], c["motivo"]
-    esiti = {c["codice"]: c["esito"] for c in cancelli}
-    obbligatori = [g.codice for g in gates() if g.obbligatorio]
-    prima_g6 = [c for c in obbligatori if c != "G6"]
-    if all(esiti.get(c) == "superato" for c in prima_g6):
-        if esiti.get("G6") == "superato":
-            return "validata (G1–G6 superati)", None, "tutti i cancelli superati, finestra bloccata compresa"
-        return "ammessa all'imbuto", None, "G1–G5 superati; G6 (finestra bloccata) non ancora letto"
-    mancanti = [c for c in prima_g6 if esiti.get(c) != "superato"]
-    return "in corso", None, f"cancelli non disponibili o non eseguiti: {', '.join(mancanti)}"
+def _final_outcome(gate_rows: list[dict[str, Any]]) -> tuple[str, str | None, str]:
+    """Outcome of the funnel from the rows of the gates run."""
+    for c in gate_rows:
+        if c["outcome"] == "failed":
+            return "rejected", c["code"], c["reason"]
+    outcomes = {c["code"]: c["outcome"] for c in gate_rows}
+    mandatory = [g.code for g in gates() if g.mandatory]
+    before_g6 = [c for c in mandatory if c != "G6"]
+    if all(outcomes.get(c) == "passed" for c in before_g6):
+        if outcomes.get("G6") == "passed":
+            return "validated (G1–G6 passed)", None, "all gates passed, lock window included"
+        return "admitted to the funnel", None, "G1–G5 passed; G6 (lock window) not yet read"
+    missing = [c for c in before_g6 if outcomes.get(c) != "passed"]
+    return "in progress", None, f"gates not available or not run: {', '.join(missing)}"
 
 
 def run_funnel(strategy_id: str, cfg: dict[str, Any], up_to: str | None = None, *,
                strategy: dict[str, Any] | None = None, data: dict[str, pd.DataFrame] | None = None,
-               signal_functions: dict[str, Callable] | None = None, radice: Path | None = None,
+               signal_functions: dict[str, Callable] | None = None, root: Path | None = None,
                log: bool = True) -> FunnelReport:
-    """Esegue i cancelli registrati nell'ordine, fermandosi al primo non superato.
+    """Runs the registered gates in order, stopping at the first one not passed.
 
-    strategy: la scheda (se manca si cerca strategy_id nel registro). data: prezzi per ticker
-    (se mancano si leggono con store.load_selection: mai la finestra bloccata). up_to: ultimo
-    cancello da eseguire (per esempio "G2"). Richiede il collaudo del backtester.
+    strategy: the card (if missing, strategy_id is looked up in the registry). data: prices per ticker
+    (if missing they are read with store.load_selection: never the lock window). up_to: last
+    gate to run (for example "G2"). Requires the backtester acceptance test.
     """
-    require_validated_backtester(radice)
-    if up_to is not None and up_to not in ORDINE:
-        raise ValueError(f"up_to deve essere uno di {', '.join(ORDINE)}.")
+    require_validated_backtester(root)
+    if up_to is not None and up_to not in ORDER:
+        raise ValueError(f"up_to must be one of {', '.join(ORDER)}.")
     if strategy is None:
         from tsystem.strategies.registry import load_strategies
-        _, satelliti = load_strategies(cfg)
-        trovate = [s.info for s in satelliti if s.info["id"] == strategy_id]
-        if not trovate:
-            raise ValueError(f"La strategia «{strategy_id}» non è nel registro.")
-        strategy = trovate[0]
+        _, sleeves = load_strategies(cfg)
+        found = [s.info for s in sleeves if s.info["id"] == strategy_id]
+        if not found:
+            raise ValueError(f"The strategy «{strategy_id}» is not in the registry.")
+        strategy = found[0]
     if not strategy.get("tickers"):
-        raise ValueError(f"La strategia «{strategy_id}» non ha ticker compilati: l'imbuto non si esegue.")
+        raise ValueError(f"The strategy «{strategy_id}» has no tickers filled in: the funnel does not run.")
     if data is None:
         from tsystem.data.store import load_selection
-        data = {t: load_selection(t, cfg, radice=radice) for t in strategy["tickers"]}
-    contesto = {"scheda": strategy, "cfg": cfg, "dati": data, "signal_functions": signal_functions,
-                "radice": radice}
-    rapporto = FunnelReport(strategia=strategy_id, data=datetime.now().isoformat(timespec="seconds"))
+        data = {t: load_selection(t, cfg, root=root) for t in strategy["tickers"]}
+    context = {"card": strategy, "cfg": cfg, "data": data, "signal_functions": signal_functions,
+               "root": root}
+    report = FunnelReport(strategy=strategy_id, date=datetime.now().isoformat(timespec="seconds"))
     for gate in gates():
-        esito = gate.funzione(contesto) if gate.funzione else _non_disponibile("non implementato")(contesto)
-        if esito["esito"] not in ESITI:
-            raise ValueError(f"{gate.codice}: esito non ammesso «{esito['esito']}».")
-        rapporto.cancelli.append({"codice": gate.codice, "nome": gate.nome, "obbligatorio": gate.obbligatorio,
-                                  **esito})
-        if esito["esito"] == "non superato" or gate.codice == up_to:
+        result = gate.function(context) if gate.function else _not_available("not implemented")(context)
+        if result["outcome"] not in OUTCOMES:
+            raise ValueError(f"{gate.code}: outcome not allowed «{result['outcome']}».")
+        report.gates.append({"code": gate.code, "name": gate.name, "mandatory": gate.mandatory, **result})
+        if result["outcome"] == "failed" or gate.code == up_to:
             break
-    rapporto.esito, rapporto.uscita, rapporto.motivo = _esito_finale(rapporto.cancelli)
+    report.outcome, report.exit_gate, report.reason = _final_outcome(report.gates)
     if log:
-        log_experiment(cfg, f"{strategy_id}:imbuto", "selezione", f"fino a {up_to or 'G6'}", rapporto.esito,
-                       rapporto.motivo[:200], radice=radice)
-    rapporto.tentativi = trials_for(cfg, strategy_id, radice=radice)
-    return rapporto
+        log_experiment(cfg, f"{strategy_id}:funnel", "selection", f"up to {up_to or 'G6'}", report.outcome,
+                       report.reason[:200], root=root)
+    report.trials = trials_for(cfg, strategy_id, root=root)
+    return report
 
 
-def record_validation(rapporto: FunnelReport, radice: Path | None = None) -> Path:
-    """Aggiunge una riga a docs/validazione.md (crea il file con l'intestazione se manca)."""
-    percorso = (radice or RADICE) / "docs" / "validazione.md"
-    if not percorso.exists():
-        percorso.parent.mkdir(parents=True, exist_ok=True)
-        percorso.write_text(INTESTAZIONE_VALIDAZIONE, encoding="utf-8")
-    motivo = rapporto.motivo.replace("|", "/").replace("\n", " ")
-    with percorso.open("a", encoding="utf-8") as f:
-        f.write(f"| {rapporto.data} | {rapporto.strategia} | {rapporto.esito} | {rapporto.uscita or '—'} | "
-                f"{motivo} | {rapporto.tentativi} |\n")
-    return percorso
+def record_validation(report: FunnelReport, root: Path | None = None) -> Path:
+    """Appends a row to docs/validation.md (creates the file with the header if missing)."""
+    path = (root or ROOT) / "docs" / "validation.md"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(VALIDATION_HEADER, encoding="utf-8")
+    reason = report.reason.replace("|", "/").replace("\n", " ")
+    with path.open("a", encoding="utf-8") as f:
+        f.write(f"| {report.date} | {report.strategy} | {report.outcome} | {report.exit_gate or '—'} | "
+                f"{reason} | {report.trials} |\n")
+    return path
 
 
-def save_json(rapporto: FunnelReport, percorso: Path) -> None:
-    percorso.write_text(json.dumps(rapporto.to_dict(), indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+def save_json(report: FunnelReport, path: Path) -> None:
+    path.write_text(json.dumps(report.to_dict(), indent=2, ensure_ascii=False, default=str), encoding="utf-8")
 
 
-INTESTAZIONE_VALIDAZIONE = """# Registro della validazione
+VALIDATION_HEADER = """# Validation log
 
-Una riga per ogni esecuzione dell'imbuto (prompt 12.3), aggiunta da `scripts/run_funnel.py`.
-«Ammessa all'imbuto» significa G1–G5 superati e finestra bloccata non ancora letta: NON significa
-«validata». Più tentativi si fanno, più è facile trovare per caso un risultato che sembra buono.
+One row for each run of the funnel (prompt 12.3), added by `scripts/run_funnel.py`.
+«Admitted to the funnel» means G1–G5 passed and lock window not yet read: it does NOT mean
+«validated». The more trials you run, the easier it is to find by chance a result that looks good.
 
-| Data | Strategia | Esito | Cancello di uscita | Motivo | Tentativi |
+| Date | Strategy | Outcome | Exit gate | Reason | Trials |
 |---|---|---|---|---|---|
 """

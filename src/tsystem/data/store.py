@@ -1,9 +1,9 @@
-"""Archivio dei dati (prompt 5.3).
+"""Data store (prompt 5.3).
 
-- data/processed: copia «di ricerca», pulita e congelata, con impronta SHA-256.
-- data/operational: copia operativa, che il ciclo serale aggiornerà in seguito.
-- load_selection: dati fino a selection_end COMPRESA, mai oltre.
-- load_lock: finestra bloccata, SOLO con un gettone del registro degli accessi (prompt 12.1).
+- data/processed: «research» copy, clean and frozen, with SHA-256 fingerprint.
+- data/operational: operational copy, which the evening cycle will update later.
+- load_selection: data up to selection_end INCLUDED, never beyond.
+- load_lock: lock window, ONLY with a token of the access ledger (prompt 12.1).
 """
 from __future__ import annotations
 
@@ -16,136 +16,136 @@ from typing import Any
 
 import pandas as pd
 
-from tsystem.config.config import RADICE
+from tsystem.config.config import ROOT
 
-COLONNE = ["open", "high", "low", "close", "volume"]
+COLUMNS = ["open", "high", "low", "close", "volume"]
 
 
 class DataIntegrityError(RuntimeError):
-    """I dati salvati sono stati modificati dopo il salvataggio."""
+    """The saved data was modified after it was saved."""
 
 
 class LockNotEnabledError(RuntimeError):
-    """La finestra bloccata non è ancora accessibile."""
+    """The lock window is not accessible yet."""
 
 
-def _sha256(percorso: Path) -> str:
-    return hashlib.sha256(percorso.read_bytes()).hexdigest()
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def check_standard(df: pd.DataFrame, ticker: str) -> None:
-    """Verifica lo standard dei dati; solleva ValueError con un messaggio in italiano."""
-    if list(df.columns) != COLONNE:
-        raise ValueError(f"{ticker}: le colonne devono essere esattamente {COLONNE}.")
+    """Checks the data standard; raises ValueError with a clear message."""
+    if list(df.columns) != COLUMNS:
+        raise ValueError(f"{ticker}: the columns must be exactly {COLUMNS}.")
     if not isinstance(df.index, pd.DatetimeIndex) or df.index.tz is not None:
-        raise ValueError(f"{ticker}: l'indice deve essere di date senza fuso orario.")
+        raise ValueError(f"{ticker}: the index must be of dates without time zone.")
     if df.index.name != "date":
-        raise ValueError(f"{ticker}: l'indice deve chiamarsi «date».")
+        raise ValueError(f"{ticker}: the index must be called «date».")
     if df.empty or not df.index.is_monotonic_increasing or df.index.duplicated().any():
-        raise ValueError(f"{ticker}: la serie deve essere non vuota, ordinata e senza date duplicate.")
+        raise ValueError(f"{ticker}: the series must be non-empty, sorted and without duplicate dates.")
 
 
 def save_processed(df: pd.DataFrame, ticker: str, meta_extra: dict[str, Any] | None = None,
-                   radice: Path | None = None) -> Path:
-    """Salva la copia di ricerca e i suoi metadati (hash, righe, date, provenienza)."""
+                   root: Path | None = None) -> Path:
+    """Saves the research copy and its metadata (hash, rows, dates, origin)."""
     check_standard(df, ticker)
-    cartella = (radice or RADICE) / "data" / "processed"
-    cartella.mkdir(parents=True, exist_ok=True)
-    file_csv = cartella / f"{ticker}.csv"
-    df.to_csv(file_csv, index_label="date", float_format="%.10g")
+    folder = (root or ROOT) / "data" / "processed"
+    folder.mkdir(parents=True, exist_ok=True)
+    csv_file = folder / f"{ticker}.csv"
+    df.to_csv(csv_file, index_label="date", float_format="%.10g")
     meta = {
         "ticker": ticker,
-        "sha256": _sha256(file_csv),
+        "sha256": _sha256(csv_file),
         "rows": int(len(df)),
         "first_date": df.index[0].date().isoformat(),
         "last_date": df.index[-1].date().isoformat(),
         "created_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     meta.update(meta_extra or {})
-    (cartella / f"{ticker}.meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
-    return file_csv
+    (folder / f"{ticker}.meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    return csv_file
 
 
 def load_processed(ticker: str, cfg: dict[str, Any] | None = None, verify_hash: bool = True,
-                   radice: Path | None = None) -> pd.DataFrame:
-    """Legge la copia di ricerca; se richiesto, verifica che non sia stata alterata."""
-    cartella = (radice or RADICE) / "data" / "processed"
-    file_csv = cartella / f"{ticker}.csv"
-    file_meta = cartella / f"{ticker}.meta.json"
-    if not file_csv.exists() or not file_meta.exists():
-        raise FileNotFoundError(f"Dati di {ticker} non trovati in data/processed: esegui scripts/prepare_data.py.")
+                   root: Path | None = None) -> pd.DataFrame:
+    """Reads the research copy; if requested, checks that it has not been altered."""
+    folder = (root or ROOT) / "data" / "processed"
+    csv_file = folder / f"{ticker}.csv"
+    meta_file = folder / f"{ticker}.meta.json"
+    if not csv_file.exists() or not meta_file.exists():
+        raise FileNotFoundError(f"Data of {ticker} not found in data/processed: run scripts/prepare_data.py.")
     if verify_hash:
-        atteso = json.loads(file_meta.read_text(encoding="utf-8")).get("sha256")
-        if atteso != _sha256(file_csv):
-            raise DataIntegrityError(f"{ticker}: i dati sono stati alterati: ripeti la preparazione dei dati.")
-    df = pd.read_csv(file_csv, index_col="date", parse_dates=True)
+        expected = json.loads(meta_file.read_text(encoding="utf-8")).get("sha256")
+        if expected != _sha256(csv_file):
+            raise DataIntegrityError(f"{ticker}: the data has been altered: repeat the data preparation.")
+    df = pd.read_csv(csv_file, index_col="date", parse_dates=True)
     df.index = df.index.astype("datetime64[ns]")
-    return df[COLONNE].astype(float)
+    return df[COLUMNS].astype(float)
 
 
-def _date_finestra(cfg: dict[str, Any]) -> tuple[date, date, date]:
-    finestre = cfg["settings"]["windows"]
-    inizio = date.fromisoformat(str(finestre["selection_start"]))
-    fine = date.fromisoformat(str(finestre["selection_end"]))
-    riscaldamento = inizio - timedelta(days=int(cfg["settings"]["data"]["warmup_days"]))
-    return riscaldamento, inizio, fine
+def _window_dates(cfg: dict[str, Any]) -> tuple[date, date, date]:
+    windows = cfg["settings"]["windows"]
+    start = date.fromisoformat(str(windows["selection_start"]))
+    end = date.fromisoformat(str(windows["selection_end"]))
+    warmup = start - timedelta(days=int(cfg["settings"]["data"]["warmup_days"]))
+    return warmup, start, end
 
 
-def load_selection(ticker: str, cfg: dict[str, Any], radice: Path | None = None) -> pd.DataFrame:
-    """Dati da (selection_start - warmup_days) a selection_end COMPRESA. Mai oltre."""
-    riscaldamento, _, fine = _date_finestra(cfg)
-    df = load_processed(ticker, cfg, radice=radice)
-    maschera = (df.index >= pd.Timestamp(riscaldamento)) & (df.index <= pd.Timestamp(fine))
-    return df.loc[maschera].copy()
+def load_selection(ticker: str, cfg: dict[str, Any], root: Path | None = None) -> pd.DataFrame:
+    """Data from (selection_start - warmup_days) to selection_end INCLUDED. Never beyond."""
+    warmup, _, end = _window_dates(cfg)
+    df = load_processed(ticker, cfg, root=root)
+    mask = (df.index >= pd.Timestamp(warmup)) & (df.index <= pd.Timestamp(end))
+    return df.loc[mask].copy()
 
 
 def in_selection_mask(df: pd.DataFrame, cfg: dict[str, Any]) -> pd.Series:
-    """Vero per le righe che appartengono davvero alla finestra di selezione (non al riscaldamento)."""
-    _, inizio, fine = _date_finestra(cfg)
-    return pd.Series((df.index >= pd.Timestamp(inizio)) & (df.index <= pd.Timestamp(fine)), index=df.index)
+    """True for the rows that really belong to the selection window (not to the warm-up)."""
+    _, start, end = _window_dates(cfg)
+    return pd.Series((df.index >= pd.Timestamp(start)) & (df.index <= pd.Timestamp(end)), index=df.index)
 
 
 def in_lock_mask(df: pd.DataFrame, cfg: dict[str, Any]) -> pd.Series:
-    """Vero per le righe dalla data windows.lock_start in poi (le precedenti sono riscaldamento)."""
-    inizio = pd.Timestamp(str(cfg["settings"]["windows"]["lock_start"]))
-    return pd.Series(df.index >= inizio, index=df.index)
+    """True for the rows from windows.lock_start onward (the earlier ones are warm-up)."""
+    start = pd.Timestamp(str(cfg["settings"]["windows"]["lock_start"]))
+    return pd.Series(df.index >= start, index=df.index)
 
 
 def load_lock(ticker: str, cfg: dict[str, Any], token: str | None = None,
-              radice: Path | None = None) -> pd.DataFrame:
-    """Finestra bloccata: dati da (lock_start − warmup_days) alla fine dei dati disponibili.
+              root: Path | None = None) -> pd.DataFrame:
+    """Lock window: data from (lock_start − warmup_days) to the end of the available data.
 
-    Funziona SOLO con un gettone valido e non consumato del registro degli accessi
-    (data/lock_ledger.request_read), una volta per ticker. Usa in_lock_mask per sapere quali
-    righe sono davvero nella finestra. Ogni lettura viene registrata e contata.
+    It works ONLY with a valid, unused token of the access ledger
+    (data/lock_ledger.request_read), once per ticker. Use in_lock_mask to know which
+    rows are really in the window. Every read is recorded and counted.
     """
     from tsystem.data.lock_ledger import LockLedgerError, authorize_ticker
     if not token:
         raise LockNotEnabledError(
-            "La finestra bloccata si legge solo con un gettone: scrivi prima scopo e criterio in un file, poi "
-            "chiedi il gettone con lock_ledger.request_read (una sola lettura per decisione).")
+            "The lock window can only be read with a token: first write purpose and criterion in a file, then "
+            "ask for the token with lock_ledger.request_read (one read per decision).")
     try:
-        authorize_ticker(cfg, token, ticker, radice)
+        authorize_ticker(cfg, token, ticker, root)
     except LockLedgerError as exc:
         raise LockNotEnabledError(str(exc)) from exc
-    inizio = date.fromisoformat(str(cfg["settings"]["windows"]["lock_start"]))
-    riscaldamento = inizio - timedelta(days=int(cfg["settings"]["data"]["warmup_days"]))
-    df = load_processed(ticker, cfg, radice=radice)
-    return df.loc[df.index >= pd.Timestamp(riscaldamento)].copy()
+    start = date.fromisoformat(str(cfg["settings"]["windows"]["lock_start"]))
+    warmup = start - timedelta(days=int(cfg["settings"]["data"]["warmup_days"]))
+    df = load_processed(ticker, cfg, root=root)
+    return df.loc[df.index >= pd.Timestamp(warmup)].copy()
 
 
-def freeze_to_operational(ticker: str, radice: Path | None = None) -> Path:
-    """Copia la serie di ricerca nella copia operativa, registrando data e ora."""
-    base = radice or RADICE
-    sorgente = base / "data" / "processed" / f"{ticker}.csv"
-    if not sorgente.exists():
-        raise FileNotFoundError(f"Dati di ricerca di {ticker} non trovati: esegui scripts/prepare_data.py.")
-    cartella = base / "data" / "operational"
-    cartella.mkdir(parents=True, exist_ok=True)
-    destinazione = cartella / f"{ticker}.csv"
-    shutil.copyfile(sorgente, destinazione)
+def freeze_to_operational(ticker: str, root: Path | None = None) -> Path:
+    """Copies the research series into the operational copy, recording date and time."""
+    base = root or ROOT
+    source = base / "data" / "processed" / f"{ticker}.csv"
+    if not source.exists():
+        raise FileNotFoundError(f"Research data of {ticker} not found: run scripts/prepare_data.py.")
+    folder = base / "data" / "operational"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"{ticker}.csv"
+    shutil.copyfile(source, target)
     meta = {"ticker": ticker, "copied_from": "data/processed",
             "copied_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "sha256": _sha256(destinazione)}
-    (cartella / f"{ticker}.meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    return destinazione
+            "sha256": _sha256(target)}
+    (folder / f"{ticker}.meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    return target

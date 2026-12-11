@@ -1,8 +1,8 @@
-"""Test delle sette verifiche minime e del test dei vicini (prompt 12.2).
+"""Tests of the seven minimum checks and of the neighbor test (prompt 12.2).
 
-Tutti i dati e le strategie sono SINTETICI e dichiarati tali: prezzi con un vantaggio piantato
-(backtest/synthetic.py) e funzioni di segnale costruite per i test. Cartelle temporanee: il vero
-docs/experiments.csv non viene toccato.
+All data and strategies are SYNTHETIC and declared as such: prices with a planted edge
+(backtest/synthetic.py) and signal functions built for the tests. Temporary folders: the real
+docs/experiments.csv is not touched.
 """
 from __future__ import annotations
 
@@ -18,193 +18,193 @@ import numpy as np
 import pandas as pd
 import pytest
 
-RADICE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(RADICE / "src"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
 
-from tsystem.backtest import collaudo  # noqa: E402
+from tsystem.backtest import acceptance  # noqa: E402
 from tsystem.backtest import synthetic as sy  # noqa: E402
-from tsystem.backtest.collaudo import BacktesterNonCollaudato  # noqa: E402
-from tsystem.backtest.minimum_checks import NON_CALCOLABILE, SUPERATA, all_passed, minimum_checks  # noqa: E402
+from tsystem.backtest.acceptance import BacktesterNotValidated  # noqa: E402
+from tsystem.backtest.minimum_checks import NOT_COMPUTABLE, PASSED, all_passed, minimum_checks  # noqa: E402
 from tsystem.backtest.validation import build_neighbors, neighbors_test, strategy_backtest  # noqa: E402
 from tsystem.config.config import load_config  # noqa: E402
 
-N_GIORNI, PRIMO = 3000, 300
-EVENTI = sy.spaced_events(N_GIORNI, 150, 12, seed=3, first=PRIMO, last_margin=10)
-PREZZI, SEGNALI = sy.planted_edge(N_GIORNI, 0.01, EVENTI, 5, 0.004, seed=5)   # SINTETICI
+N_DAYS, FIRST = 3000, 300
+EVENTS = sy.spaced_events(N_DAYS, 150, 12, seed=3, first=FIRST, last_margin=10)
+PRICES, SIGNALS = sy.planted_edge(N_DAYS, 0.01, EVENTS, 5, 0.004, seed=5)   # SYNTHETIC
 
 
-def _segnale_tenuto(df: pd.DataFrame, giorni: int, ritardo: int = 0) -> pd.DataFrame:
-    s = SEGNALI.reindex(df.index).fillna(0).shift(ritardo).fillna(0)
-    return pd.DataFrame({"signal": s.rolling(giorni, min_periods=1).max()}, index=df.index)
+def _held_signal(df: pd.DataFrame, days: int, delay: int = 0) -> pd.DataFrame:
+    s = SIGNALS.reindex(df.index).fillna(0).shift(delay).fillna(0)
+    return pd.DataFrame({"signal": s.rolling(days, min_periods=1).max()}, index=df.index)
 
 
-def collina(df: pd.DataFrame, p: dict) -> pd.DataFrame:
-    """SINTETICA: tiene la posizione h giorni dopo l'evento; h vicini catturano quasi lo stesso vantaggio."""
-    return _segnale_tenuto(df, int(p["h"]))
+def hill(df: pd.DataFrame, p: dict) -> pd.DataFrame:
+    """SYNTHETIC: holds the position h days after the event; nearby h capture almost the same edge."""
+    return _held_signal(df, int(p["h"]))
 
 
-def picco(df: pd.DataFrame, p: dict) -> pd.DataFrame:
-    """SINTETICA: allineata agli eventi SOLO con k = 10 esatto; ogni altro valore li sfasa di 40 giorni."""
-    return _segnale_tenuto(df, 5, 0 if int(p["k"]) == 10 else 40)
+def peak(df: pd.DataFrame, p: dict) -> pd.DataFrame:
+    """SYNTHETIC: aligned with the events ONLY with exactly k = 10; any other value shifts them by 40 days."""
+    return _held_signal(df, 5, 0 if int(p["k"]) == 10 else 40)
 
 
-FUNZIONI = {"collina": collina, "picco": picco}
+FUNCTIONS = {"hill": hill, "peak": peak}
 
 
 @pytest.fixture()
 def cfg() -> dict:
-    c = copy.deepcopy(load_config(RADICE))
-    c["settings"]["windows"].update(selection_start=str(PREZZI.index[PRIMO].date()),
-                                    selection_end=str(PREZZI.index[-1].date()))
+    c = copy.deepcopy(load_config(ROOT))
+    c["settings"]["windows"].update(selection_start=str(PRICES.index[FIRST].date()),
+                                    selection_end=str(PRICES.index[-1].date()))
     return c
 
 
 @pytest.fixture()
-def radice(tmp_path: Path) -> Path:
-    """Radice temporanea con collaudo valido simulato e un registro dei tentativi vuoto."""
-    for rel in collaudo.FILE_SOTTO_IMPRONTA:
+def root(tmp_path: Path) -> Path:
+    """Temporary root with a simulated valid acceptance test and an empty trial log."""
+    for rel in acceptance.FINGERPRINTED_FILES:
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(RADICE / rel, tmp_path / rel)
+        shutil.copy(ROOT / rel, tmp_path / rel)
     (tmp_path / "state").mkdir()
     (tmp_path / "state" / "backtester_validated.json").write_text(
-        json.dumps({"superato": True, "impronte": collaudo.impronte(tmp_path)}), encoding="utf-8")
+        json.dumps({"passed": True, "fingerprints": acceptance.fingerprints(tmp_path)}), encoding="utf-8")
     (tmp_path / "docs").mkdir()
     return tmp_path
 
 
-def _scheda(tipo: str, params: dict) -> dict:
-    return {"id": tipo, "type": tipo, "tickers": ["TST"], "stop_pct": 5, "params": params}
+def _card(kind: str, params: dict) -> dict:
+    return {"id": kind, "type": kind, "tickers": ["TST"], "stop_pct": 5, "params": params}
 
 
-# ---------- test dei vicini ----------
+# ---------- neighbor test ----------
 
-def test_collina_sintetica(cfg, radice):
-    out = neighbors_test(_scheda("collina", {"h": 5}), cfg, {"TST": PREZZI}, FUNZIONI, radice=radice)
-    assert out["esito"] == "collina"
-    assert out["pct_vicini_superati"] == 100.0
-
-
-def test_picco_sintetico(cfg, radice):
-    out = neighbors_test(_scheda("picco", {"k": 10}), cfg, {"TST": PREZZI}, FUNZIONI, radice=radice)
-    assert out["esito"] == "picco"
-    assert out["mediana_rapporto_pct"] < cfg["settings"]["neighbors"]["min_median_ratio_pct"]
+def test_synthetic_hill(cfg, root):
+    out = neighbors_test(_card("hill", {"h": 5}), cfg, {"TST": PRICES}, FUNCTIONS, root=root)
+    assert out["outcome"] == "hill"
+    assert out["pct_neighbors_passed"] == 100.0
 
 
-def test_base_uguale_al_backtest_standard(cfg, radice):
-    scheda = _scheda("collina", {"h": 5})
-    out = neighbors_test(scheda, cfg, {"TST": PREZZI}, FUNZIONI, radice=radice)
-    r = strategy_backtest(scheda, cfg, {"TST": PREZZI}, signal_functions=FUNZIONI)
-    assert out["tabella"].iloc[0]["trade"] == len(r.trades)
+def test_synthetic_peak(cfg, root):
+    out = neighbors_test(_card("peak", {"k": 10}), cfg, {"TST": PRICES}, FUNCTIONS, root=root)
+    assert out["outcome"] == "peak"
+    assert out["median_ratio_pct"] < cfg["settings"]["neighbors"]["min_median_ratio_pct"]
 
 
-def test_costruzione_dei_vicini(cfg):
-    # 200 × 0,8 = 160 e × 1,2 = 240; 2 × 0,8 = 1,6 → 2 (uguale alla base, scartato), 2 × 1,2 = 2,4 → 2 (scartato)
-    # 10 (decimale 10.0) → 8.0 e 12.0; i testi non sono parametri numerici
-    vicini, messaggi = build_neighbors({"sma": 200, "rsi": 2, "soglia": 10.0, "nome": "x"}, cfg)
-    valori = {(v["parametro"], v["passo"]): v["valore"] for v in vicini}
-    assert valori == {("sma", -1): 160, ("sma", 1): 240, ("soglia", -1): 8.0, ("soglia", 1): 12.0}
-    assert isinstance(valori[("sma", 1)], int)
-    assert sum("rsi" in m for m in messaggi) == 2
+def test_base_equal_to_the_standard_backtest(cfg, root):
+    card = _card("hill", {"h": 5})
+    out = neighbors_test(card, cfg, {"TST": PRICES}, FUNCTIONS, root=root)
+    r = strategy_backtest(card, cfg, {"TST": PRICES}, signal_functions=FUNCTIONS)
+    assert out["table"].iloc[0]["trades"] == len(r.trades)
 
 
-def test_un_solo_parametro_alla_volta(cfg):
+def test_building_the_neighbors(cfg):
+    # 200 × 0.8 = 160 and × 1.2 = 240; 2 × 0.8 = 1.6 → 2 (equal to the base, discarded), 2 × 1.2 = 2.4 → 2 (discarded)
+    # 10 (decimal 10.0) → 8.0 and 12.0; texts are not numeric parameters
+    neighbors, messages = build_neighbors({"sma": 200, "rsi": 2, "threshold": 10.0, "name": "x"}, cfg)
+    values = {(v["parameter"], v["step"]): v["value"] for v in neighbors}
+    assert values == {("sma", -1): 160, ("sma", 1): 240, ("threshold", -1): 8.0, ("threshold", 1): 12.0}
+    assert isinstance(values[("sma", 1)], int)
+    assert sum("rsi" in m for m in messages) == 2
+
+
+def test_only_one_parameter_at_a_time(cfg):
     base = {"a": 100, "b": 50, "c": 20.0}
-    vicini, _ = build_neighbors(base, cfg)
-    for v in vicini:
-        diversi = [k for k in base if v["params"][k] != base[k]]
-        assert diversi == [v["parametro"]]
-    assert len(vicini) == 6          # 2 passi × 3 parametri, non la griglia completa (26)
+    neighbors, _ = build_neighbors(base, cfg)
+    for v in neighbors:
+        different = [k for k in base if v["params"][k] != base[k]]
+        assert different == [v["parameter"]]
+    assert len(neighbors) == 6          # 2 steps × 3 parameters, not the full grid (26)
 
 
-def test_tentativi_registrati_esatti(cfg, radice):
-    out = neighbors_test(_scheda("collina", {"h": 5}), cfg, {"TST": PREZZI}, FUNZIONI, radice=radice)
-    righe = list(csv.reader((radice / "docs" / "experiments.csv").open(encoding="utf-8")))
-    assert len(righe) - 1 == out["tentativi"] == 2
-    assert all(r[2] == "collina:vicino" for r in righe[1:])
+def test_exact_trials_recorded(cfg, root):
+    out = neighbors_test(_card("hill", {"h": 5}), cfg, {"TST": PRICES}, FUNCTIONS, root=root)
+    rows = list(csv.reader((root / "docs" / "experiments.csv").open(encoding="utf-8")))
+    assert len(rows) - 1 == out["trials"] == 2
+    assert all(r[2] == "hill:neighbor" for r in rows[1:])
 
 
-def test_rifiuto_senza_collaudo(cfg, tmp_path):
-    with pytest.raises(BacktesterNonCollaudato):
-        neighbors_test(_scheda("collina", {"h": 5}), cfg, {"TST": PREZZI}, FUNZIONI, radice=tmp_path)
+def test_refusal_without_acceptance(cfg, tmp_path):
+    with pytest.raises(BacktesterNotValidated):
+        neighbors_test(_card("hill", {"h": 5}), cfg, {"TST": PRICES}, FUNCTIONS, root=tmp_path)
 
 
-# ---------- sette verifiche ----------
+# ---------- seven checks ----------
 
-def _risultato(profitti: list[float], date_uscita: list[str], equity: pd.Series, capitale: float = 1000.0):
-    """BacktestResult minimo SINTETICO: solo i campi usati dalle verifiche."""
-    trades = pd.DataFrame({"data_entrata": pd.to_datetime(date_uscita), "data_uscita": pd.to_datetime(date_uscita),
-                           "profitto_netto": profitti, "rend_conto_pct": [p / capitale * 100 for p in profitti]})
-    return SimpleNamespace(equity=equity, trades=trades, initial_capital=capitale)
-
-
-def _equity_da(profitti_annui: dict[int, float], capitale: float = 1000.0) -> pd.Series:
-    """Equity giornaliera SINTETICA che guadagna in modo lineare il profitto di ogni anno."""
-    pezzi, livello = [], capitale
-    for anno, profitto in profitti_annui.items():
-        giorni = pd.bdate_range(f"{anno}-01-01", f"{anno}-12-31")
-        pezzi.append(pd.Series(livello + np.linspace(profitto / len(giorni), profitto, len(giorni)), index=giorni))
-        livello += profitto
-    return pd.concat(pezzi)
+def _result(profits: list[float], exit_dates: list[str], equity: pd.Series, capital: float = 1000.0):
+    """Minimal SYNTHETIC BacktestResult: only the fields used by the checks."""
+    trades = pd.DataFrame({"entry_date": pd.to_datetime(exit_dates), "exit_date": pd.to_datetime(exit_dates),
+                           "net_profit": profits, "account_return_pct": [p / capital * 100 for p in profits]})
+    return SimpleNamespace(equity=equity, trades=trades, initial_capital=capital)
 
 
-def _esiti(tab: pd.DataFrame) -> dict[str, str]:
-    return dict(zip(tab["verifica"].str[0], tab["esito"]))
+def _equity_from(yearly_profits: dict[int, float], capital: float = 1000.0) -> pd.Series:
+    """SYNTHETIC daily equity that earns each year's profit linearly."""
+    pieces, level = [], capital
+    for year, profit in yearly_profits.items():
+        days = pd.bdate_range(f"{year}-01-01", f"{year}-12-31")
+        pieces.append(pd.Series(level + np.linspace(profit / len(days), profit, len(days)), index=days))
+        level += profit
+    return pd.concat(pieces)
 
 
-def test_tutte_superate(cfg):
-    anni = {2020: 50.0, 2021: 50.0, 2022: 50.0}
-    profitti = [10.0] * 36 + [-5.0] * 6                 # 42 trade, PF = 360 / 30 = 12
-    date = [f"{2020 + i % 3}-06-15" for i in range(42)]
-    equity = _equity_da(anni)
-    equity.iloc[100:110] -= 20.0      # piccolo calo (circa 2%): senza drawdown il rapporto non è calcolabile
-    tab = minimum_checks(_risultato(profitti, date, equity), cfg)
-    assert all_passed(tab) and tab.attrs["tutte_superate"]
+def _outcomes(tab: pd.DataFrame) -> dict[str, str]:
+    return dict(zip(tab["check"].str[0], tab["outcome"]))
 
 
-def test_ogni_verifica_non_superata(cfg):
-    # 1) pochi trade
-    pochi = minimum_checks(_risultato([10.0] * 5 + [-1.0], ["2020-06-15"] * 6,
-                                      _equity_da({2020: 50.0, 2021: 50.0})), cfg)
-    assert _esiti(pochi)["1"] != SUPERATA
-    # 2) e 3) rendimento negativo e profit factor < 1
-    perde = minimum_checks(_risultato([5.0] * 10 + [-10.0] * 30, ["2020-06-15"] * 40,
-                                      _equity_da({2020: -250.0})), cfg)
-    assert _esiti(perde)["2"] != SUPERATA and _esiti(perde)["3"] != SUPERATA
-    # 5) drawdown oltre il 25%: crollo del 40% e recupero
-    giorni = pd.bdate_range("2020-01-01", "2022-12-31")
-    valori = np.concatenate([np.full(300, 1000.0), np.full(300, 600.0), np.full(len(giorni) - 600, 1300.0)])
-    crollo = minimum_checks(_risultato([10.0] * 40, ["2021-06-15"] * 40, pd.Series(valori, index=giorni)), cfg)
-    assert _esiti(crollo)["5"] != SUPERATA
-    # 6) concentrazione: un trade fa il 90% del profitto
-    concentrato = minimum_checks(_risultato([900.0] + [5.0] * 30 + [-1.0] * 30, ["2020-06-15"] * 61,
-                                            _equity_da({2020: 1000.0, 2021: 0.0, 2022: 0.0})), cfg)
-    assert _esiti(concentrato)["6"] != SUPERATA
-    # 6) un anno fa >= 100% del profitto anche con trade piccoli; 7) un solo anno positivo su tre
-    anno_solo = minimum_checks(_risultato([10.0] * 40 + [-1.0] * 5,
-                                          [f"{2020 + i % 3}-06-15" for i in range(45)],
-                                          _equity_da({2020: 300.0, 2021: -50.0, 2022: -50.0})), cfg)
-    assert _esiti(anno_solo)["6"] != SUPERATA and _esiti(anno_solo)["7"] != SUPERATA
-    # 4) rendimento/drawdown sotto 0,5: +1% l'anno con un calo del 10%
-    giorni = pd.bdate_range("2020-01-01", "2022-12-31")
-    lento = pd.Series(np.linspace(1000, 1030, len(giorni)), index=giorni)
-    lento.iloc[100:200] = 920.0
-    basso = minimum_checks(_risultato([1.0] * 35 + [-0.1] * 5, ["2021-06-15"] * 40, lento), cfg)
-    assert _esiti(basso)["4"] != SUPERATA
+def test_all_passed(cfg):
+    years = {2020: 50.0, 2021: 50.0, 2022: 50.0}
+    profits = [10.0] * 36 + [-5.0] * 6                 # 42 trades, PF = 360 / 30 = 12
+    dates = [f"{2020 + i % 3}-06-15" for i in range(42)]
+    equity = _equity_from(years)
+    equity.iloc[100:110] -= 20.0      # small dip (about 2%): without drawdown the ratio is not computable
+    tab = minimum_checks(_result(profits, dates, equity), cfg)
+    assert all_passed(tab) and tab.attrs["all_passed"]
 
 
-def test_non_calcolabile_vale_non_superata(cfg):
-    piatta = pd.Series(1000.0, index=pd.bdate_range("2020-01-01", "2021-12-31"))
-    vuoto = SimpleNamespace(equity=piatta, initial_capital=1000.0,
-                            trades=pd.DataFrame(columns=["data_entrata", "data_uscita", "profitto_netto",
-                                                         "rend_conto_pct"]))
-    tab = minimum_checks(vuoto, cfg)
-    esiti = _esiti(tab)
-    assert esiti["3"] == NON_CALCOLABILE and esiti["4"] == NON_CALCOLABILE and esiti["7"] == NON_CALCOLABILE
+def test_every_check_not_passed(cfg):
+    # 1) few trades
+    few = minimum_checks(_result([10.0] * 5 + [-1.0], ["2020-06-15"] * 6,
+                                 _equity_from({2020: 50.0, 2021: 50.0})), cfg)
+    assert _outcomes(few)["1"] != PASSED
+    # 2) and 3) negative return and profit factor < 1
+    losing = minimum_checks(_result([5.0] * 10 + [-10.0] * 30, ["2020-06-15"] * 40,
+                                    _equity_from({2020: -250.0})), cfg)
+    assert _outcomes(losing)["2"] != PASSED and _outcomes(losing)["3"] != PASSED
+    # 5) drawdown beyond 25%: a 40% crash and recovery
+    days = pd.bdate_range("2020-01-01", "2022-12-31")
+    values = np.concatenate([np.full(300, 1000.0), np.full(300, 600.0), np.full(len(days) - 600, 1300.0)])
+    crash = minimum_checks(_result([10.0] * 40, ["2021-06-15"] * 40, pd.Series(values, index=days)), cfg)
+    assert _outcomes(crash)["5"] != PASSED
+    # 6) concentration: one trade makes 90% of the profit
+    concentrated = minimum_checks(_result([900.0] + [5.0] * 30 + [-1.0] * 30, ["2020-06-15"] * 61,
+                                          _equity_from({2020: 1000.0, 2021: 0.0, 2022: 0.0})), cfg)
+    assert _outcomes(concentrated)["6"] != PASSED
+    # 6) one year makes >= 100% of the profit even with small trades; 7) only one positive year out of three
+    single_year = minimum_checks(_result([10.0] * 40 + [-1.0] * 5,
+                                         [f"{2020 + i % 3}-06-15" for i in range(45)],
+                                         _equity_from({2020: 300.0, 2021: -50.0, 2022: -50.0})), cfg)
+    assert _outcomes(single_year)["6"] != PASSED and _outcomes(single_year)["7"] != PASSED
+    # 4) return/drawdown below 0.5: +1% a year with a 10% dip
+    days = pd.bdate_range("2020-01-01", "2022-12-31")
+    slow = pd.Series(np.linspace(1000, 1030, len(days)), index=days)
+    slow.iloc[100:200] = 920.0
+    low = minimum_checks(_result([1.0] * 35 + [-0.1] * 5, ["2021-06-15"] * 40, slow), cfg)
+    assert _outcomes(low)["4"] != PASSED
+
+
+def test_not_computable_counts_as_not_passed(cfg):
+    flat = pd.Series(1000.0, index=pd.bdate_range("2020-01-01", "2021-12-31"))
+    empty = SimpleNamespace(equity=flat, initial_capital=1000.0,
+                            trades=pd.DataFrame(columns=["entry_date", "exit_date", "net_profit",
+                                                         "account_return_pct"]))
+    tab = minimum_checks(empty, cfg)
+    outcomes = _outcomes(tab)
+    assert outcomes["3"] == NOT_COMPUTABLE and outcomes["4"] == NOT_COMPUTABLE and outcomes["7"] == NOT_COMPUTABLE
     assert not all_passed(tab)
 
 
-def test_profit_factor_senza_perdite_vale_superato(cfg):
-    tab = minimum_checks(_risultato([10.0] * 40, [f"{2020 + i % 3}-06-15" for i in range(40)],
-                                    _equity_da({2020: 130.0, 2021: 130.0, 2022: 140.0})), cfg)
-    riga = tab[tab["verifica"].str.startswith("3")].iloc[0]
-    assert riga["esito"] == SUPERATA and "nessuna perdita" in riga["nota"]
+def test_profit_factor_without_losses_counts_as_passed(cfg):
+    tab = minimum_checks(_result([10.0] * 40, [f"{2020 + i % 3}-06-15" for i in range(40)],
+                                 _equity_from({2020: 130.0, 2021: 130.0, 2022: 140.0})), cfg)
+    row = tab[tab["check"].str.startswith("3")].iloc[0]
+    assert row["outcome"] == PASSED and "no losses" in row["note"]

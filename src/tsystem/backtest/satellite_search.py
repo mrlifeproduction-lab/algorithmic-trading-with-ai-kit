@@ -1,27 +1,27 @@
-"""Ricerca dei satelliti (prompt 13.2) in quattro passi.
+"""Sleeve search (prompt 13.2) in four steps.
 
-I satelliti sono strategie brevi e sostituibili che affiancano il core. Non basta che ciascuno
-«funzioni»: deve MIGLIORARE IL CONTO e non essere un doppione degli altri. I posti sono limitati
-(allocation.max_sleeves): chi supera l'imbuto ma non trova posto va in PANCHINA, con il motivo.
+Sleeves are short, replaceable strategies that sit alongside the core. It is not enough for each one
+to «work»: it must IMPROVE THE ACCOUNT and not be a duplicate of the others. The seats are limited
+(allocation.max_sleeves): whoever passes the funnel but finds no seat goes on the BENCH, with the reason.
 
-Schede di lavoro. L'imbuto e il registro lavorano per STRATEGIA; qui si valutano COPPIE
-(strategia, ticker). Ogni coppia ha una scheda di lavoro con identificativo «<id>@<TICKER>»,
-usata solo in questo prompt e nei rapporti: il registro non riceve voci nuove.
+Work cards. The funnel and the registry work per STRATEGY; here PAIRS (strategy, ticker) are
+evaluated. Each pair has a work card with identifier «<id>@<TICKER>», used only in this prompt
+and in the reports: the registry receives no new entries.
 
-PASSO A imbuto G1–G5 per ogni scheda (finestra di selezione).
-PASSO B selezione sequenziale sul conto (finestra di selezione). A ogni giro si prova ad aggiungere
-        ogni scheda «ammessa all'imbuto» non ancora scelta e si misura il rendimento/drawdown del
-        CONTO. Si sceglie quella che lo migliora di più, se il miglioramento relativo è almeno
-        selection.min_improvement_pct; un solo satellite per ticker; correlazione dei profitti
-        giornalieri con i satelliti già scelti non oltre selection.max_sleeve_corr. Ci si ferma a
-        allocation.max_sleeves o quando nessuno soddisfa le regole. Gli altri vanno in panchina.
-        Se il core non è ammesso (13.1), si parte da un CONTO VUOTO (sola liquidità): il rapporto di
-        base non esiste, il primo satellite «migliora per definizione» e si decide guardando le
-        metriche assolute (il rendimento/drawdown del conto con quel solo satellite).
-PASSO C un criterio per la finestra bloccata per ogni satellite scelto, SCRITTO PRIMA
-        (docs/criteri_blocco_<ID>.md) → approvazione.
-PASSO D UNA lettura della finestra bloccata per ogni satellite scelto (cancello G6). La panchina
-        non legge nulla ora: la leggerà solo se un giorno verrà promossa (prompt 17.2).
+STEP A funnel G1–G5 for each card (selection window).
+STEP B sequential selection on the account (selection window). At each round we try adding
+       each card «admitted to the funnel» not yet chosen and measure the return/drawdown of the
+       ACCOUNT. The one that improves it most is chosen, if the relative improvement is at least
+       selection.min_improvement_pct; only one sleeve per ticker; correlation of daily profits
+       with the sleeves already chosen not above selection.max_sleeve_corr. We stop at
+       allocation.max_sleeves or when nobody satisfies the rules. The others go on the bench.
+       If the core is not admitted (13.1), we start from an EMPTY ACCOUNT (cash only): the base ratio
+       does not exist, the first sleeve «improves by definition» and the decision looks at the
+       absolute metrics (the return/drawdown of the account with that sleeve alone).
+STEP C a criterion for the lock window for each chosen sleeve, WRITTEN BEFORE
+       (docs/lock_criteria_<ID>.md) → approval.
+STEP D ONE read of the lock window for each chosen sleeve (gate G6). The bench
+       reads nothing now: it will read only if one day it is promoted (prompt 17.2).
 """
 from __future__ import annotations
 
@@ -35,230 +35,230 @@ from typing import Any, Callable
 import pandas as pd
 
 from tsystem.analysis.regimes import regime_table
-from tsystem.backtest.collaudo import require_validated_backtester
+from tsystem.backtest.acceptance import require_validated_backtester
 from tsystem.backtest.engine import BacktestResult, Component, run_backtest
-from tsystem.backtest.metrics import (calcolabile, max_drawdown, profit_factor, return_over_drawdown,
+from tsystem.backtest.metrics import (computable, max_drawdown, profit_factor, return_over_drawdown,
                                       total_return)
-from tsystem.config.config import RADICE
+from tsystem.config.config import ROOT
 from tsystem.data.store import in_selection_mask
 from tsystem.learning.experiment_log import log_experiment
 from tsystem.portfolio.sizing import target_weights
 
-FunzioniSegnale = dict[str, Callable[[pd.DataFrame, dict[str, Any]], pd.DataFrame]]
+SignalFunctions = dict[str, Callable[[pd.DataFrame, dict[str, Any]], pd.DataFrame]]
 
-PREFISSO_DECISIONE = "satellite:"   # identificativo nel registro degli accessi: «satellite:<id>@<TICKER>»
+DECISION_PREFIX = "sleeve:"   # identifier in the access ledger: «sleeve:<id>@<TICKER>»
 
-MOTIVI_PANCHINA = {
-    "ticker": "un solo satellite per ticker",
-    "correlazione": "correlazione con un satellite già scelto",
-    "miglioramento": "nessun miglioramento sufficiente",
-    "posti": "posti esauriti",
+BENCH_REASONS = {
+    "ticker": "only one sleeve per ticker",
+    "correlation": "correlation with a sleeve already chosen",
+    "improvement": "no sufficient improvement",
+    "seats": "no seats left",
 }
 
 
-# ---------------------------------------------------------------- schede di lavoro
+# ---------------------------------------------------------------- work cards
 
 def work_cards(cfg: dict[str, Any]) -> list[dict[str, Any]]:
-    """Una scheda «<id>@<TICKER>» per ogni coppia (satellite, ticker) del registro con ticker compilati.
+    """One card «<id>@<TICKER>» for each pair (sleeve, ticker) of the registry with tickers filled in.
 
-    Le strategie con stato «fuori» non si considerano più.
+    Strategies in state «out» are no longer considered.
     """
     from tsystem.strategies.registry import load_strategies
-    _, satelliti = load_strategies(cfg)
-    schede = []
-    for s in satelliti:
+    _, sleeves = load_strategies(cfg)
+    cards = []
+    for s in sleeves:
         info = s.info
-        if info.get("state") == "fuori":
+        if info.get("state") == "out":
             continue
         for t in info.get("tickers") or []:
-            scheda = copy.deepcopy(info)
-            scheda.update(id=f"{info['id']}@{t}", strategia=info["id"], ticker=t, tickers=[t])
-            schede.append(scheda)
-    return schede
+            card = copy.deepcopy(info)
+            card.update(id=f"{info['id']}@{t}", strategy=info["id"], ticker=t, tickers=[t])
+            cards.append(card)
+    return cards
 
 
-def _funzioni(signal_functions: FunzioniSegnale | None) -> FunzioniSegnale:
+def _functions(signal_functions: SignalFunctions | None) -> SignalFunctions:
     if signal_functions is not None:
         return signal_functions
-    from tsystem.strategies.sleeves import FUNZIONI_SEGNALE
-    return FUNZIONI_SEGNALE
+    from tsystem.strategies.sleeves import SIGNAL_FUNCTIONS
+    return SIGNAL_FUNCTIONS
 
 
 def sleeve_component(card: dict[str, Any], cfg: dict[str, Any], data: dict[str, pd.DataFrame],
-                     signal_functions: FunzioniSegnale | None = None) -> Component:
-    """Il componente del motore per una scheda: STESSO percorso del sistema (regole, regimi, sizing)."""
-    funzioni = _funzioni(signal_functions)
+                     signal_functions: SignalFunctions | None = None) -> Component:
+    """The engine component for a card: SAME path as the system (rules, regimes, sizing)."""
+    functions = _functions(signal_functions)
     t = card["tickers"][0]
     if t not in data:
-        raise KeyError(f"Mancano i prezzi di {t} per la scheda {card['id']}.")
-    segnali = {card["id"]: {t: funzioni[card["type"]](data[t], card["params"])}}
-    cfg_calc = copy.deepcopy(cfg)
-    cfg_calc["strategies"] = {"core": None, "sleeves": [card]}
-    pesi = target_weights(None, segnali, {t: regime_table(data[t], cfg)}, cfg_calc)
-    return Component(card["id"], pesi["sleeves"][card["id"]], card.get("stop_pct"))
+        raise KeyError(f"The prices of {t} are missing for the card {card['id']}.")
+    signals = {card["id"]: {t: functions[card["type"]](data[t], card["params"])}}
+    calc_cfg = copy.deepcopy(cfg)
+    calc_cfg["strategies"] = {"core": None, "sleeves": [card]}
+    weights = target_weights(None, signals, {t: regime_table(data[t], cfg)}, calc_cfg)
+    return Component(card["id"], weights["sleeves"][card["id"]], card.get("stop_pct"))
 
 
 def core_component(cfg: dict[str, Any], data: dict[str, pd.DataFrame]) -> Component | None:
-    """Il core del registro come componente, se è «attiva» o «in_osservazione» con motore e rifugio.
+    """The core of the registry as a component, if it is «active» or «observation» with engine and safe.
 
-    Altrimenti None: la selezione parte dal conto vuoto (13.1 senza core ammesso).
+    Otherwise None: the selection starts from the empty account (13.1 without an admitted core).
     """
     from tsystem.signals.rules import core_target
     core = (cfg.get("strategies") or {}).get("core") or {}
-    if core.get("state") not in ("attiva", "in_osservazione") or not core.get("engine") or not core.get("safe"):
+    if core.get("state") not in ("active", "observation") or not core.get("engine") or not core.get("safe"):
         return None
     e, s = str(core["engine"]).upper(), str(core["safe"]).upper()
     ct = core_target(data[e], data[s], cfg)
-    regimi = {e: regime_table(data[e], cfg), s: regime_table(data[s], cfg)}
-    return Component("core", target_weights(ct, {}, regimi, cfg)["core"], None)
+    regimes = {e: regime_table(data[e], cfg), s: regime_table(data[s], cfg)}
+    return Component("core", target_weights(ct, {}, regimes, cfg)["core"], None)
 
 
-def _finestra(data: dict[str, pd.DataFrame], cfg: dict[str, Any]) -> tuple[pd.Timestamp, pd.Timestamp]:
-    riferimento = next(iter(data.values()))
-    maschera = in_selection_mask(riferimento, cfg)
-    if not maschera.any():
-        raise ValueError("I dati non coprono la finestra di selezione.")
-    return riferimento.index[maschera][0], riferimento.index[maschera][-1]
+def _window(data: dict[str, pd.DataFrame], cfg: dict[str, Any]) -> tuple[pd.Timestamp, pd.Timestamp]:
+    reference = next(iter(data.values()))
+    mask = in_selection_mask(reference, cfg)
+    if not mask.any():
+        raise ValueError("The data does not cover the selection window.")
+    return reference.index[mask][0], reference.index[mask][-1]
 
 
 def account_backtest(components: list[Component], cfg: dict[str, Any], data: dict[str, pd.DataFrame],
                      start: pd.Timestamp | None = None, end: pd.Timestamp | None = None) -> BacktestResult:
-    """Backtest del conto con più componenti (liquidità condivisa) sulla finestra di selezione."""
+    """Backtest of the account with several components (shared cash) on the selection window."""
     tickers = sorted({t for c in components for t in c.weights.columns})
-    inizio, fine = _finestra({t: data[t] for t in tickers}, cfg)
+    first, last = _window({t: data[t] for t in tickers}, cfg)
     return run_backtest(components, {t: data[t] for t in tickers}, cfg,
-                        start=start if start is not None else inizio, end=end if end is not None else fine)
+                        start=start if start is not None else first, end=end if end is not None else last)
 
 
 def _rdd(r: BacktestResult, cfg: dict[str, Any]) -> float:
     v = return_over_drawdown(r.equity, int(cfg["settings"]["metrics"]["periods_per_year"]), r.initial_capital)
-    return float(v) if calcolabile(v) else math.nan
+    return float(v) if computable(v) else math.nan
 
 
-def _misure(r: BacktestResult, cfg: dict[str, Any]) -> dict[str, Any]:
-    return {"rendimento_netto_pct": float(total_return(r.equity, r.initial_capital)),
-            "drawdown_max_pct": float(max_drawdown(r.equity)["valore"]),
-            "rendimento_drawdown": _rdd(r, cfg), "trade": int(len(r.trades))}
+def _measures(r: BacktestResult, cfg: dict[str, Any]) -> dict[str, Any]:
+    return {"net_return_pct": float(total_return(r.equity, r.initial_capital)),
+            "max_drawdown_pct": float(max_drawdown(r.equity)["value"]),
+            "return_drawdown": _rdd(r, cfg), "trades": int(len(r.trades))}
 
 
-# ---------------------------------------------------------------- passo A
+# ---------------------------------------------------------------- step A
 
 def funnel_table(cards: list[dict[str, Any]], cfg: dict[str, Any], data: dict[str, pd.DataFrame],
-                 signal_functions: FunzioniSegnale | None = None, radice: Path | None = None,
+                 signal_functions: SignalFunctions | None = None, root: Path | None = None,
                  log: bool = True) -> pd.DataFrame:
-    """PASSO A: imbuto fino a G5 per ogni scheda. Non legge la finestra bloccata."""
+    """STEP A: funnel up to G5 for each card. It does not read the lock window."""
     from tsystem.backtest.funnel import run_funnel
-    require_validated_backtester(radice)
-    righe = []
+    require_validated_backtester(root)
+    rows = []
     for card in cards:
         r = run_funnel(card["id"], cfg, up_to="G5", strategy=card, data={card["ticker"]: data[card["ticker"]]},
-                       signal_functions=signal_functions, radice=radice, log=log)
-        righe.append({"scheda": card["id"], "strategia": card["strategia"], "ticker": card["ticker"],
-                      "esito": r.esito, "uscita": r.uscita or "", "motivo": r.motivo, "tentativi": r.tentativi})
-    return pd.DataFrame(righe, columns=["scheda", "strategia", "ticker", "esito", "uscita", "motivo", "tentativi"])
+                       signal_functions=signal_functions, root=root, log=log)
+        rows.append({"card": card["id"], "strategy": card["strategy"], "ticker": card["ticker"],
+                     "outcome": r.outcome, "exit_gate": r.exit_gate or "", "reason": r.reason, "trials": r.trials})
+    return pd.DataFrame(rows, columns=["card", "strategy", "ticker", "outcome", "exit_gate", "reason", "trials"])
 
 
-# ---------------------------------------------------------------- passo B
+# ---------------------------------------------------------------- step B
 
-def _correlazione_massima(pnl: pd.DataFrame, candidato: str, scelti: list[str]) -> float:
-    """Correlazione più alta tra i profitti giornalieri del candidato e quelli dei già scelti."""
-    valori = []
-    for s in scelti:
-        a, b = pnl[candidato], pnl[s]
+def _max_correlation(pnl: pd.DataFrame, candidate: str, chosen: list[str]) -> float:
+    """Highest correlation between the daily profits of the candidate and those of the ones already chosen."""
+    values = []
+    for s in chosen:
+        a, b = pnl[candidate], pnl[s]
         if a.std() == 0 or b.std() == 0:
-            continue  # un componente senza variazioni non ha correlazione definita
-        valori.append(float(a.corr(b)))
-    return max(valori) if valori else math.nan
+            continue  # a component with no variation has no defined correlation
+        values.append(float(a.corr(b)))
+    return max(values) if values else math.nan
 
 
 def sequential_selection(cards: list[dict[str, Any]], cfg: dict[str, Any], data: dict[str, pd.DataFrame],
-                         core: Component | None = None, signal_functions: FunzioniSegnale | None = None,
-                         radice: Path | None = None, log: bool = True) -> dict[str, Any]:
-    """PASSO B: selezione sequenziale. `cards` = schede «ammesse all'imbuto».
+                         core: Component | None = None, signal_functions: SignalFunctions | None = None,
+                         root: Path | None = None, log: bool = True) -> dict[str, Any]:
+    """STEP B: sequential selection. `cards` = cards «admitted to the funnel».
 
-    Restituisce {"scelti", "panchina" (scheda → motivo), "passi" (tabella di ogni prova),
-    "conto_vuoto", "base_rdd", "note"}.
+    Returns {"chosen", "bench" (card → reason), "steps" (table of every trial),
+    "empty_account", "base_rdd", "notes"}.
     """
-    require_validated_backtester(radice)
+    require_validated_backtester(root)
     sel = cfg["settings"]["selection"]
-    massimo = int(cfg["settings"]["allocation"]["max_sleeves"])
-    soglia = float(sel["min_improvement_pct"])
-    corr_max = float(sel["max_sleeve_corr"])
-    componenti = {c["id"]: sleeve_component(c, cfg, data, signal_functions) for c in cards}
-    per_id = {c["id"]: c for c in cards}
-    conto_vuoto = core is None
-    note = ["Conto di partenza: VUOTO (sola liquidità): il core non è ammesso. Il primo satellite migliora "
-            "per definizione: si sceglie guardando il rendimento/drawdown del conto con quel solo satellite."
-            ] if conto_vuoto else ["Conto di partenza: il solo core."]
+    maximum = int(cfg["settings"]["allocation"]["max_sleeves"])
+    threshold = float(sel["min_improvement_pct"])
+    max_corr = float(sel["max_sleeve_corr"])
+    components = {c["id"]: sleeve_component(c, cfg, data, signal_functions) for c in cards}
+    by_id = {c["id"]: c for c in cards}
+    empty_account = core is None
+    notes = ["Starting account: EMPTY (cash only): the core is not admitted. The first sleeve improves "
+             "by definition: it is chosen by looking at the return/drawdown of the account with that sleeve alone."
+             ] if empty_account else ["Starting account: the core alone."]
     base = [core] if core is not None else []
     base_rdd = _rdd(account_backtest(base, cfg, data), cfg) if base else math.nan
-    scelti: list[str] = []
-    ultimo_motivo: dict[str, str] = {}
-    passi = []
-    giro = 0
-    while len(scelti) < massimo:
-        giro += 1
-        ticker_presi = {per_id[s]["ticker"] for s in scelti}
-        migliori = []
-        for cid in per_id:
-            if cid in scelti:
+    chosen: list[str] = []
+    last_reason: dict[str, str] = {}
+    steps = []
+    rnd = 0
+    while len(chosen) < maximum:
+        rnd += 1
+        taken_tickers = {by_id[s]["ticker"] for s in chosen}
+        best = []
+        for cid in by_id:
+            if cid in chosen:
                 continue
-            if per_id[cid]["ticker"] in ticker_presi:
-                ultimo_motivo[cid] = MOTIVI_PANCHINA["ticker"]
-                passi.append({"giro": giro, "scheda": cid, "rendimento_drawdown_conto": math.nan,
-                              "miglioramento_pct": math.nan, "correlazione_max": math.nan, "esito": ultimo_motivo[cid]})
+            if by_id[cid]["ticker"] in taken_tickers:
+                last_reason[cid] = BENCH_REASONS["ticker"]
+                steps.append({"round": rnd, "card": cid, "account_return_drawdown": math.nan,
+                              "improvement_pct": math.nan, "max_correlation": math.nan, "outcome": last_reason[cid]})
                 continue
-            r = account_backtest(base + [componenti[s] for s in scelti] + [componenti[cid]], cfg, data)
+            r = account_backtest(base + [components[s] for s in chosen] + [components[cid]], cfg, data)
             rdd = _rdd(r, cfg)
-            corr = _correlazione_massima(r.pnl_by_component, cid, scelti)
-            if conto_vuoto and not scelti:
-                migl = math.inf if (not math.isnan(rdd) and rdd > 0) else math.nan
+            corr = _max_correlation(r.pnl_by_component, cid, chosen)
+            if empty_account and not chosen:
+                impr = math.inf if (not math.isnan(rdd) and rdd > 0) else math.nan
             elif math.isnan(base_rdd) or base_rdd <= 0 or math.isnan(rdd):
-                migl = math.nan
+                impr = math.nan
             else:
-                migl = (rdd - base_rdd) / abs(base_rdd) * 100
-            if not math.isnan(corr) and corr > corr_max:
-                esito = MOTIVI_PANCHINA["correlazione"]
-            elif math.isnan(migl) or migl < soglia:
-                esito = MOTIVI_PANCHINA["miglioramento"]
+                impr = (rdd - base_rdd) / abs(base_rdd) * 100
+            if not math.isnan(corr) and corr > max_corr:
+                outcome = BENCH_REASONS["correlation"]
+            elif math.isnan(impr) or impr < threshold:
+                outcome = BENCH_REASONS["improvement"]
             else:
-                esito = "idoneo"
-                migliori.append((rdd, cid))
-            ultimo_motivo[cid] = esito
-            passi.append({"giro": giro, "scheda": cid, "rendimento_drawdown_conto": rdd, "miglioramento_pct": migl,
-                          "correlazione_max": corr, "esito": esito})
+                outcome = "eligible"
+                best.append((rdd, cid))
+            last_reason[cid] = outcome
+            steps.append({"round": rnd, "card": cid, "account_return_drawdown": rdd, "improvement_pct": impr,
+                          "max_correlation": corr, "outcome": outcome})
             if log:
-                log_experiment(cfg, f"{cid}:selezione", "selezione", f"giro {giro}; base {base_rdd:.4g}",
-                               esito, f"rendimento/drawdown del conto {rdd:.4g}", radice=radice)
-        if not migliori:
+                log_experiment(cfg, f"{cid}:selection", "selection", f"round {rnd}; base {base_rdd:.4g}",
+                               outcome, f"account return/drawdown {rdd:.4g}", root=root)
+        if not best:
             break
-        rdd_scelto, cid_scelto = max(migliori)
-        scelti.append(cid_scelto)
-        for p in passi:
-            if p["giro"] == giro and p["scheda"] == cid_scelto:
-                p["esito"] = "scelto"
-        base_rdd = rdd_scelto
-    panchina = {cid: (MOTIVI_PANCHINA["posti"] if ultimo_motivo.get(cid, "idoneo") == "idoneo"
-                      else ultimo_motivo[cid]) for cid in per_id if cid not in scelti}
-    if len(scelti) == massimo:
-        note.append(f"Selezione fermata: raggiunto allocation.max_sleeves = {massimo}.")
-    return {"scelti": scelti, "panchina": panchina, "passi": pd.DataFrame(passi), "conto_vuoto": conto_vuoto,
-            "base_rdd": base_rdd, "note": note}
+        chosen_rdd, chosen_cid = max(best)
+        chosen.append(chosen_cid)
+        for p in steps:
+            if p["round"] == rnd and p["card"] == chosen_cid:
+                p["outcome"] = "chosen"
+        base_rdd = chosen_rdd
+    bench = {cid: (BENCH_REASONS["seats"] if last_reason.get(cid, "eligible") == "eligible"
+                   else last_reason[cid]) for cid in by_id if cid not in chosen}
+    if len(chosen) == maximum:
+        notes.append(f"Selection stopped: allocation.max_sleeves = {maximum} reached.")
+    return {"chosen": chosen, "bench": bench, "steps": pd.DataFrame(steps), "empty_account": empty_account,
+            "base_rdd": base_rdd, "notes": notes}
 
 
-# ---------------------------------------------------------------- passo C
+# ---------------------------------------------------------------- step C
 
 def criterion_file(card_id: str) -> str:
-    """docs/criteri_blocco_<ID>.md, con «@» sostituito da «-» per avere un nome di file semplice."""
-    return f"docs/criteri_blocco_{card_id.replace('@', '-')}.md"
+    """docs/lock_criteria_<ID>.md, with «@» replaced by «-» to get a simple file name."""
+    return f"docs/lock_criteria_{card_id.replace('@', '-')}.md"
 
 
 def criterion_text(card: dict[str, Any], cfg: dict[str, Any]) -> str:
     n = int(cfg["settings"]["selection"]["min_trades_lock"])
-    return (f"Nella finestra bloccata il satellite {card['id']} ha rendimento netto positivo E profit factor "
-            f"maggiore di 1 (un profit factor senza perdite con rendimento positivo vale maggiore di 1). "
-            f"L'esito è valutabile solo con almeno {n} trade; con meno trade è «non decidibile» e il satellite "
-            f"resta in panchina.")
+    return (f"In the lock window the sleeve {card['id']} has positive net return AND profit factor "
+            f"above 1 (a profit factor with no losses and positive return counts as above 1). "
+            f"The outcome can be evaluated only with at least {n} trades; with fewer trades it is «not decidable» "
+            f"and the sleeve stays on the bench.")
 
 
 def params_fingerprint(card: dict[str, Any]) -> str:
@@ -266,164 +266,164 @@ def params_fingerprint(card: dict[str, Any]) -> str:
                        "stop_pct": card.get("stop_pct")}, sort_keys=True)
 
 
-def write_criterion(card: dict[str, Any], cfg: dict[str, Any], radice: Path | None = None) -> Path:
-    """Scrive il criterio PRIMA della lettura. Non sovrascrive un criterio già scritto."""
-    percorso = (radice or RADICE) / criterion_file(card["id"])
-    if percorso.exists():
-        raise FileExistsError(f"{percorso.name} esiste già: un criterio scritto non si riscrive.")
-    percorso.parent.mkdir(parents=True, exist_ok=True)
-    testo = "\n".join([
-        f"# Criterio per la finestra bloccata — satellite {card['id']}", "",
-        "## Scopo",
-        "Prova finale del satellite scelto dalla selezione sequenziale (prompt 13.2, cancello G6), "
-        "letta UNA sola volta.", "",
-        "## Satellite e parametri",
-        f"- strategia: {card['strategia']} ({card['type']}), ticker: {card['ticker']}",
-        f"- parametri: {json.dumps(card.get('params') or {}, ensure_ascii=False)}; stop: {card.get('stop_pct')}%", "",
-        "## Criterio di successo (valori ESEMPIO, decisi prima)", criterion_text(card, cfg), "",
-        "## Esiti",
-        "- superato → state: attiva, enabled: true, bench: false;",
-        "- non superato → state: fuori; la finestra per questo satellite è «bruciata»: nessun ritocco dei "
-        "parametri, serve una nuova ipotesi con un nuovo identificativo;",
-        "- non decidibile → bench: true, enabled: false.", "",
-        "**Questo criterio non si cambia dopo la lettura.** Il file è fissato da un'impronta SHA-256 nel "
-        "registro degli accessi.", ""])
-    percorso.write_text(testo, encoding="utf-8")
-    return percorso
+def write_criterion(card: dict[str, Any], cfg: dict[str, Any], root: Path | None = None) -> Path:
+    """Writes the criterion BEFORE the read. It does not overwrite a criterion already written."""
+    path = (root or ROOT) / criterion_file(card["id"])
+    if path.exists():
+        raise FileExistsError(f"{path.name} already exists: a written criterion is not rewritten.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = "\n".join([
+        f"# Criterion for the lock window — sleeve {card['id']}", "",
+        "## Purpose",
+        "Final exam of the sleeve chosen by the sequential selection (prompt 13.2, gate G6), "
+        "read ONLY once.", "",
+        "## Sleeve and parameters",
+        f"- strategy: {card['strategy']} ({card['type']}), ticker: {card['ticker']}",
+        f"- parameters: {json.dumps(card.get('params') or {}, ensure_ascii=False)}; stop: {card.get('stop_pct')}%", "",
+        "## Success criterion (EXAMPLE values, decided beforehand)", criterion_text(card, cfg), "",
+        "## Outcomes",
+        "- passed → state: active, enabled: true, bench: false;",
+        "- failed → state: out; the window for this sleeve is «burned»: no tweaking of the "
+        "parameters, a new hypothesis with a new identifier is needed;",
+        "- not decidable → bench: true, enabled: false.", "",
+        "**This criterion does not change after the read.** The file is pinned by a SHA-256 fingerprint in the "
+        "access ledger.", ""])
+    path.write_text(text, encoding="utf-8")
+    return path
 
 
-# ---------------------------------------------------------------- passo D
+# ---------------------------------------------------------------- step D
 
 def evaluate_lock(result: BacktestResult, cfg: dict[str, Any]) -> tuple[str, str]:
-    """Applica il criterio così com'è: superato / non superato / non decidibile."""
+    """Applies the criterion as it is: passed / failed / not decidable."""
     n_min = int(cfg["settings"]["selection"]["min_trades_lock"])
     n = len(result.trades)
     if n < n_min:
-        return "non decidibile", f"{n} trade nella finestra bloccata, servono almeno {n_min}"
-    rend = float(total_return(result.equity, result.initial_capital))
+        return "not decidable", f"{n} trades in the lock window, at least {n_min} are needed"
+    ret = float(total_return(result.equity, result.initial_capital))
     pf = profit_factor(result.trades)
-    pf_ok = (float(pf) > 1) if calcolabile(pf) else rend > 0
-    pf_txt = f"{float(pf):.3f}" if calcolabile(pf) else "non calcolabile (nessuna perdita)"
-    if rend > 0 and pf_ok:
-        return "superato", f"rendimento netto {rend:.2f}%, profit factor {pf_txt}, {n} trade"
-    return "non superato", f"rendimento netto {rend:.2f}%, profit factor {pf_txt}, {n} trade"
+    pf_ok = (float(pf) > 1) if computable(pf) else ret > 0
+    pf_txt = f"{float(pf):.3f}" if computable(pf) else "not computable (no losses)"
+    if ret > 0 and pf_ok:
+        return "passed", f"net return {ret:.2f}%, profit factor {pf_txt}, {n} trades"
+    return "failed", f"net return {ret:.2f}%, profit factor {pf_txt}, {n} trades"
 
 
-def read_lock_once(card: dict[str, Any], cfg: dict[str, Any], radice: Path | None = None,
-                   signal_functions: FunzioniSegnale | None = None) -> dict[str, Any]:
-    """UNA lettura della finestra bloccata per un satellite scelto, con il criterio già scritto."""
+def read_lock_once(card: dict[str, Any], cfg: dict[str, Any], root: Path | None = None,
+                   signal_functions: SignalFunctions | None = None) -> dict[str, Any]:
+    """ONE read of the lock window for a chosen sleeve, with the criterion already written."""
     from tsystem.backtest.validation import strategy_backtest
     from tsystem.data.lock_ledger import complete_read, request_read
     from tsystem.data.store import in_lock_mask, load_lock
-    require_validated_backtester(radice)
-    base = radice or RADICE
-    file_crit = criterion_file(card["id"])
-    if not (base / file_crit).exists():
-        raise FileNotFoundError(f"Manca {file_crit}: il criterio si scrive PRIMA (passo C).")
-    gettone = request_read(cfg, PREFISSO_DECISIONE + card["id"], params_fingerprint(card),
-                           f"prova finale del satellite {card['id']}", criterion_text(card, cfg), file_crit,
-                           radice=radice)
-    dati = {card["ticker"]: load_lock(card["ticker"], cfg, gettone, radice=radice)}
-    df = dati[card["ticker"]]
-    maschera = in_lock_mask(df, cfg)
-    if not maschera.any():
-        complete_read(cfg, gettone, "non decidibile: nessun dato nella finestra bloccata", radice=radice)
-        return {"esito": "non decidibile", "motivo": "nessun dato nella finestra bloccata", "misure": {}}
-    r = strategy_backtest(card, cfg, dati, signal_functions=signal_functions,
-                          start=df.index[maschera][0], end=df.index[maschera][-1])
-    esito, motivo = evaluate_lock(r, cfg)
-    complete_read(cfg, gettone, f"{esito}: {motivo}", radice=radice)
-    log_experiment(cfg, f"{card['id']}:finestra_bloccata", "bloccata", params_fingerprint(card), esito, motivo,
-                   radice=radice)
-    return {"esito": esito, "motivo": motivo, "misure": _misure(r, cfg)}
+    require_validated_backtester(root)
+    base = root or ROOT
+    crit_file = criterion_file(card["id"])
+    if not (base / crit_file).exists():
+        raise FileNotFoundError(f"{crit_file} is missing: the criterion is written BEFORE (step C).")
+    token = request_read(cfg, DECISION_PREFIX + card["id"], params_fingerprint(card),
+                         f"final exam of the sleeve {card['id']}", criterion_text(card, cfg), crit_file,
+                         root=root)
+    data = {card["ticker"]: load_lock(card["ticker"], cfg, token, root=root)}
+    df = data[card["ticker"]]
+    mask = in_lock_mask(df, cfg)
+    if not mask.any():
+        complete_read(cfg, token, "not decidable: no data in the lock window", root=root)
+        return {"outcome": "not decidable", "reason": "no data in the lock window", "measures": {}}
+    r = strategy_backtest(card, cfg, data, signal_functions=signal_functions,
+                          start=df.index[mask][0], end=df.index[mask][-1])
+    outcome, reason = evaluate_lock(r, cfg)
+    complete_read(cfg, token, f"{outcome}: {reason}", root=root)
+    log_experiment(cfg, f"{card['id']}:lock_window", "lock", params_fingerprint(card), outcome, reason,
+                   root=root)
+    return {"outcome": outcome, "reason": reason, "measures": _measures(r, cfg)}
 
 
-CAMPI_PER_ESITO = {"superato": {"state": "attiva", "enabled": "true", "bench": "false"},
-                   "non superato": {"state": "fuori", "enabled": "false", "bench": "false"},
-                   "non decidibile": {"enabled": "false", "bench": "true"}}
+FIELDS_BY_OUTCOME = {"passed": {"state": "active", "enabled": "true", "bench": "false"},
+                     "failed": {"state": "out", "enabled": "false", "bench": "false"},
+                     "not decidable": {"enabled": "false", "bench": "true"}}
 
 
-def set_sleeve_fields(strategy_id: str, campi: dict[str, str], radice: Path | None = None) -> None:
-    """Scrive alcuni campi (state, enabled, bench) di UN satellite in config/strategies.yaml.
+def set_sleeve_fields(strategy_id: str, fields: dict[str, str], root: Path | None = None) -> None:
+    """Writes some fields (state, enabled, bench) of ONE sleeve in config/strategies.yaml.
 
-    Tocca solo il blocco «- id: <strategy_id>» e conserva i commenti. Il registro viene
-    rivalidato subito dopo: se la modifica lo rendesse non valido, il file torna com'era.
+    It touches only the «- id: <strategy_id>» block and keeps the comments. The registry is
+    validated again right afterwards: if the change made it invalid, the file goes back as it was.
     """
-    ammessi = {"state", "enabled", "bench"}
-    if not set(campi) <= ammessi:
-        raise ValueError(f"Si possono scrivere solo {', '.join(sorted(ammessi))}.")
-    percorso = (radice or RADICE) / "config" / "strategies.yaml"
-    originale = percorso.read_text(encoding="utf-8")
-    righe = originale.splitlines(keepends=True)
-    inizio = next((i for i, r in enumerate(righe) if re.match(rf"^\s*-\s+id:\s*{re.escape(strategy_id)}\s*(#.*)?$",
+    allowed = {"state", "enabled", "bench"}
+    if not set(fields) <= allowed:
+        raise ValueError(f"Only {', '.join(sorted(allowed))} can be written.")
+    path = (root or ROOT) / "config" / "strategies.yaml"
+    original = path.read_text(encoding="utf-8")
+    lines = original.splitlines(keepends=True)
+    start = next((i for i, r in enumerate(lines) if re.match(rf"^\s*-\s+id:\s*{re.escape(strategy_id)}\s*(#.*)?$",
                                                              r.rstrip("\n"))), None)
-    if inizio is None:
-        raise ValueError(f"Satellite «{strategy_id}» non trovato in config/strategies.yaml.")
-    rientro = len(righe[inizio]) - len(righe[inizio].lstrip(" -"))
-    fine = next((i for i in range(inizio + 1, len(righe))
-                 if righe[i].strip() and (re.match(r"^\s*-\s", righe[i]) or not righe[i].startswith(" "))), len(righe))
-    while fine > inizio + 1 and not righe[fine - 1].strip():
-        fine -= 1
-    nuovi = dict(campi)
-    for i in range(inizio + 1, fine):
-        m = re.match(r"^(\s+)(\w+):(\s*)([^#\n]*?)(\s*#.*)?(\n?)$", righe[i])
-        if m and m.group(2) in nuovi:
-            commento = (m.group(5) or "").strip()
-            righe[i] = f"{m.group(1)}{m.group(2)}: {nuovi.pop(m.group(2))}{'  ' + commento if commento else ''}{m.group(6)}"
-    for chiave, valore in nuovi.items():
-        righe.insert(fine, f"{' ' * rientro}{chiave}: {valore}\n")
-    percorso.write_text("".join(righe), encoding="utf-8")
+    if start is None:
+        raise ValueError(f"Sleeve «{strategy_id}» not found in config/strategies.yaml.")
+    indent = len(lines[start]) - len(lines[start].lstrip(" -"))
+    end = next((i for i in range(start + 1, len(lines))
+                if lines[i].strip() and (re.match(r"^\s*-\s", lines[i]) or not lines[i].startswith(" "))), len(lines))
+    while end > start + 1 and not lines[end - 1].strip():
+        end -= 1
+    pending = dict(fields)
+    for i in range(start + 1, end):
+        m = re.match(r"^(\s+)(\w+):(\s*)([^#\n]*?)(\s*#.*)?(\n?)$", lines[i])
+        if m and m.group(2) in pending:
+            comment = (m.group(5) or "").strip()
+            lines[i] = f"{m.group(1)}{m.group(2)}: {pending.pop(m.group(2))}{'  ' + comment if comment else ''}{m.group(6)}"
+    for key, value in pending.items():
+        lines.insert(end, f"{' ' * indent}{key}: {value}\n")
+    path.write_text("".join(lines), encoding="utf-8")
     try:
         from tsystem.config.config import load_config
         from tsystem.strategies.registry import load_strategies
-        load_strategies(load_config(radice or RADICE))
+        load_strategies(load_config(root or ROOT))
     except Exception:
-        percorso.write_text(originale, encoding="utf-8")
+        path.write_text(original, encoding="utf-8")
         raise
 
 
-def apply_outcome(card: dict[str, Any], esito: str, radice: Path | None = None) -> dict[str, str]:
-    """Scrive l'esito della finestra bloccata nel satellite della scheda.
+def apply_outcome(card: dict[str, Any], outcome: str, root: Path | None = None) -> dict[str, str]:
+    """Writes the outcome of the lock window into the card's sleeve.
 
-    Se la strategia ha più di un ticker, l'esito di UNA scheda non decide la strategia intera: il
-    prompt non lo prevede, quindi si rifiuta con un errore chiaro e si decide a mano.
+    If the strategy has more than one ticker, the outcome of ONE card does not decide the whole strategy:
+    the prompt does not cover it, so it is refused with a clear error and decided by hand.
     """
-    if esito not in CAMPI_PER_ESITO:
-        raise ValueError(f"Esito sconosciuto: «{esito}».")
+    if outcome not in FIELDS_BY_OUTCOME:
+        raise ValueError(f"Unknown outcome: «{outcome}».")
     from tsystem.config.config import load_config
     from tsystem.strategies.registry import load_strategies
-    _, satelliti = load_strategies(load_config(radice or RADICE))
-    info = next((s.info for s in satelliti if s.info["id"] == card["strategia"]), None)
+    _, sleeves = load_strategies(load_config(root or ROOT))
+    info = next((s.info for s in sleeves if s.info["id"] == card["strategy"]), None)
     if info is None:
-        raise ValueError(f"Satellite «{card['strategia']}» non trovato nel registro.")
+        raise ValueError(f"Sleeve «{card['strategy']}» not found in the registry.")
     if len(info.get("tickers") or []) > 1:
-        raise ValueError(f"«{card['strategia']}» ha più ticker: l'esito di {card['id']} non decide la strategia "
-                         "intera. Decidi a mano (per esempio separando la strategia per ticker).")
-    campi = CAMPI_PER_ESITO[esito]
-    set_sleeve_fields(card["strategia"], campi, radice)
-    return campi
+        raise ValueError(f"«{card['strategy']}» has several tickers: the outcome of {card['id']} does not decide the "
+                         "whole strategy. Decide by hand (for example by splitting the strategy by ticker).")
+    fields = FIELDS_BY_OUTCOME[outcome]
+    set_sleeve_fields(card["strategy"], fields, root)
+    return fields
 
 
-# ---------------------------------------------------------------- cancello G6 e stato dei passi
+# ---------------------------------------------------------------- gate G6 and state of the steps
 
-def lock_outcome(cfg: dict[str, Any], card_id: str, radice: Path | None = None) -> str | None:
-    """Esito (testo) di una lettura GIÀ registrata per la scheda, oppure None. Non legge mai i dati."""
+def lock_outcome(cfg: dict[str, Any], card_id: str, root: Path | None = None) -> str | None:
+    """Outcome (text) of a read ALREADY recorded for the card, or None. It never reads the data."""
     from tsystem.data.lock_ledger import lock_summary
-    lette = [d for d in lock_summary(cfg, radice)["decisioni_lette"]
-             if d["decision_id"] == PREFISSO_DECISIONE + card_id]
-    return lette[-1]["esito"] if lette else None
+    reads = [d for d in lock_summary(cfg, root)["decisions_read"]
+             if d["decision_id"] == DECISION_PREFIX + card_id]
+    return reads[-1]["outcome"] if reads else None
 
 
-def save_state(passo: str, contenuto: dict[str, Any], radice: Path | None = None) -> Path:
-    cartella = (radice or RADICE) / "reports"
-    cartella.mkdir(parents=True, exist_ok=True)
-    percorso = cartella / f"satellite_search_passo{passo}.json"
-    percorso.write_text(json.dumps(contenuto, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
-    return percorso
+def save_state(step: str, content: dict[str, Any], root: Path | None = None) -> Path:
+    folder = (root or ROOT) / "reports"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"satellite_search_step{step}.json"
+    path.write_text(json.dumps(content, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+    return path
 
 
-def load_state(passo: str, radice: Path | None = None) -> dict[str, Any]:
-    percorso = (radice or RADICE) / "reports" / f"satellite_search_passo{passo}.json"
-    if not percorso.exists():
-        raise FileNotFoundError(f"Manca il risultato del passo {passo}: eseguilo prima.")
-    return json.loads(percorso.read_text(encoding="utf-8"))
+def load_state(step: str, root: Path | None = None) -> dict[str, Any]:
+    path = (root or ROOT) / "reports" / f"satellite_search_step{step}.json"
+    if not path.exists():
+        raise FileNotFoundError(f"The result of step {step} is missing: run it first.")
+    return json.loads(path.read_text(encoding="utf-8"))

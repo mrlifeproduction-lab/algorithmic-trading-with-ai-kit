@@ -1,13 +1,13 @@
-"""Controllo di connessione al conto PAPER (prompt 14.1). Sola lettura: non invia ordini.
+"""Connection check to the PAPER account (prompt 14.1). Read only: it sends no orders.
 
-Uso:  python scripts/check_broker.py
+Usage:  python scripts/check_broker.py
 
-Prima esegue il controllo di presenza delle chiavi (scripts/check_env.py), poi si collega al
-conto paper e stampa SOLO: esito della connessione, equity e liquidità del conto paper, numero di
-posizioni, stato dell'orologio di borsa. Non stampa mai chiavi né parti di esse.
+First it runs the key presence check (scripts/check_env.py), then it connects to the
+paper account and prints ONLY: connection outcome, equity and cash of the paper account, number of
+positions, state of the market clock. It never prints keys or parts of them.
 
-Codici di uscita: 0 collegato; 1 configurazione non valida; 2 chiavi assenti o .env non valido;
-3 chiavi rifiutate dal broker; 4 rete o servizio non disponibili; 5 altro errore del broker.
+Exit codes: 0 connected; 1 configuration not valid; 2 keys missing or .env not valid;
+3 keys refused by the broker; 4 network or service not available; 5 other broker error.
 """
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-RADICE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(RADICE / "src"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
 
 from tsystem.config.config import ConfigError, load_config, validate_config  # noqa: E402
 from tsystem.execution.alpaca_adapter import AlpacaPaperBroker  # noqa: E402
@@ -30,52 +30,52 @@ from tsystem.execution.broker_base import (  # noqa: E402
 )
 
 
-def _controllo_chiavi(radice: Path) -> int:
-    """Esegue scripts/check_env.py (solo presenza delle chiavi, mai i valori)."""
-    percorso = Path(__file__).resolve().parent / "check_env.py"
-    spec = importlib.util.spec_from_file_location("check_env", percorso)
+def _check_keys(root: Path) -> int:
+    """Runs scripts/check_env.py (only presence of the keys, never the values)."""
+    path = Path(__file__).resolve().parent / "check_env.py"
+    spec = importlib.util.spec_from_file_location("check_env", path)
     assert spec and spec.loader
-    modulo = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(modulo)
-    return int(modulo.main(radice))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return int(module.main(root))
 
 
-def main(radice: Path = RADICE,
-         fabbrica: Callable[[dict[str, Any], Path], Broker] | None = None) -> int:
-    """Esegue il controllo. ``fabbrica`` serve ai test per usare un broker simulato."""
-    print("1) Presenza delle chiavi (check_env)")
-    if _controllo_chiavi(radice) != 0:
-        print("Connessione non provata: sistema prima il file .env (guida nel Capitolo 19).")
+def main(root: Path = ROOT,
+         factory: Callable[[dict[str, Any], Path], Broker] | None = None) -> int:
+    """Runs the check. factory lets the tests use a simulated broker."""
+    print("1) Presence of the keys (check_env)")
+    if _check_keys(root) != 0:
+        print("Connection not tried: fix the .env file first (guide in Chapter 19).")
         return 2
     try:
-        cfg = load_config(radice)
+        cfg = load_config(root)
         validate_config(cfg)
     except ConfigError as exc:
-        print(f"ERRORE di configurazione: {exc}")
+        print(f"Configuration ERROR: {exc}")
         return 1
-    print("2) Connessione al conto paper")
+    print("2) Connection to the paper account")
     try:
-        broker = (fabbrica or AlpacaPaperBroker.from_environment)(cfg, radice)
-        conto = broker.get_account()
-        posizioni = broker.get_positions()
-        orologio = broker.get_clock()
+        broker = (factory or AlpacaPaperBroker.from_environment)(cfg, root)
+        account = broker.get_account()
+        positions = broker.get_positions()
+        clock = broker.get_clock()
     except BrokerAuthError as exc:
-        print(f"ERRORE: chiavi rifiutate o mancanti. {exc}")
+        print(f"ERROR: keys refused or missing. {exc}")
         return 3
     except BrokerUnavailable as exc:
-        print(f"ERRORE: broker non raggiungibile. {exc}")
+        print(f"ERROR: broker not reachable. {exc}")
         return 4
     except BrokerError as exc:
-        print(f"ERRORE del broker: {exc}")
+        print(f"Broker ERROR: {exc}")
         return 5
-    print("Connessione: OK (conto paper)")
-    print(f"Equity del conto paper: {conto.equity:,.2f}")
-    print(f"Liquidità del conto paper: {conto.cash:,.2f}")
-    print(f"Posizioni aperte: {len(posizioni)}")
-    stato = "APERTO" if orologio.is_open else "CHIUSO"
-    print(f"Mercato: {stato} · prossima apertura {orologio.next_open.isoformat()} · "
-          f"prossima chiusura {orologio.next_close.isoformat()}")
-    print("Nessun ordine inviato.")
+    print("Connection: OK (paper account)")
+    print(f"Paper account equity: {account.equity:,.2f}")
+    print(f"Paper account cash: {account.cash:,.2f}")
+    print(f"Open positions: {len(positions)}")
+    status = "OPEN" if clock.is_open else "CLOSED"
+    print(f"Market: {status} · next open {clock.next_open.isoformat()} · "
+          f"next close {clock.next_close.isoformat()}")
+    print("No order sent.")
     return 0
 
 

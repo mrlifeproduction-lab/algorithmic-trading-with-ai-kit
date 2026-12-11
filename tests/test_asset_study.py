@@ -1,7 +1,7 @@
-"""Test dello studio degli asset (prompt 6.1).
+"""Tests of the asset study (prompt 6.1).
 
-Tutte le serie sono SINTETICHE, generate qui con semi fissi: nessun dato di mercato reale.
-I parametri sono ridotti rispetto alla configurazione per avere serie brevi e test veloci.
+All series are SYNTHETIC, generated here with fixed seeds: no real market data.
+The parameters are reduced compared with the configuration, to have short series and fast tests.
 """
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-RADICE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(RADICE / "src"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
 
 from tsystem.analysis import asset_study as st  # noqa: E402
 from tsystem.config.config import load_config  # noqa: E402
@@ -30,180 +30,180 @@ P: dict[str, Any] = {
     "min_days_per_regime": 30, "defensive_max_corr": 0.5, "periods_per_year": 252,
 }
 N = 1500
-DATE = pd.bdate_range("2015-01-01", periods=N)
+DATES = pd.bdate_range("2015-01-01", periods=N)
 
 
-def _df(close: np.ndarray, date: pd.DatetimeIndex = DATE) -> pd.DataFrame:
-    """Barre sintetiche: open/high/low coerenti con la chiusura, volume costante."""
-    c = pd.Series(close, index=date, name="close")
+def _df(close: np.ndarray, dates: pd.DatetimeIndex = DATES) -> pd.DataFrame:
+    """Synthetic bars: open/high/low consistent with the close, constant volume."""
+    c = pd.Series(close, index=dates, name="close")
     return pd.DataFrame({"open": c, "high": c * 1.001, "low": c * 0.999, "close": c, "volume": 1e6},
-                        index=pd.Index(date, name="date"))
+                        index=pd.Index(dates, name="date"))
 
 
-def _tutta(df: pd.DataFrame) -> pd.Series:
+def _all(df: pd.DataFrame) -> pd.Series:
     return pd.Series(True, index=df.index)
 
 
-def _serie_piantata(seme: int, tipo: str, P: dict[str, Any] = P) -> np.ndarray:
-    """Prezzo costruito giorno per giorno; con tipo 'momentum' o 'rimbalzo' si pianta un effetto."""
-    rng = np.random.default_rng(seme)
-    prezzi = [100.0]
+def _planted_series(seed: int, kind: str, P: dict[str, Any] = P) -> np.ndarray:
+    """Price built day by day; with kind 'momentum' or 'rebound' an effect is planted."""
+    rng = np.random.default_rng(seed)
+    prices = [100.0]
     extra = np.zeros(N + 10)
     for t in range(1, N):
-        prezzi.append(prezzi[-1] * (1 + 0.0004 + rng.normal(0, 0.01) + extra[t]))
-        serie = np.array(prezzi)
-        if len(serie) <= P["trend_sma"]:
+        prices.append(prices[-1] * (1 + 0.0004 + rng.normal(0, 0.01) + extra[t]))
+        series = np.array(prices)
+        if len(series) <= P["trend_sma"]:
             continue
-        sopra = serie[-1] > serie[-P["trend_sma"]:].mean()
-        if tipo == "momentum" and sopra and serie[-1] >= serie[-P["high_lookback"]:].max():
+        above = series[-1] > series[-P["trend_sma"]:].mean()
+        if kind == "momentum" and above and series[-1] >= series[-P["high_lookback"]:].max():
             extra[t + 1: t + 1 + P["momentum_horizon"]] = 0.004
-        if tipo == "rimbalzo" and sopra and len(serie) > P["drop_vol_lookback"] + 1:
-            rend = np.diff(serie[-P["drop_vol_lookback"] - 1:]) / serie[-P["drop_vol_lookback"] - 1:-1]
-            soglia = -P["drop_vol_mult"] * rend.std(ddof=1) * math.sqrt(P["drop_days"])
-            if serie[-1] / serie[-1 - P["drop_days"]] - 1 <= soglia:
+        if kind == "rebound" and above and len(series) > P["drop_vol_lookback"] + 1:
+            rets = np.diff(series[-P["drop_vol_lookback"] - 1:]) / series[-P["drop_vol_lookback"] - 1:-1]
+            threshold = -P["drop_vol_mult"] * rets.std(ddof=1) * math.sqrt(P["drop_days"])
+            if series[-1] / series[-1 - P["drop_days"]] - 1 <= threshold:
                 extra[t + 1: t + 1 + P["reversion_horizon"]] = 0.008
-    return np.array(prezzi)
+    return np.array(prices)
 
 
-def test_momentum_piantato_riconosciuto() -> None:
-    df = _df(_serie_piantata(7, "momentum"))
-    assert st.momentum_behavior(df["close"], _tutta(df), P)["etichetta"] == "sì"
+def test_planted_momentum_recognised() -> None:
+    df = _df(_planted_series(7, "momentum"))
+    assert st.momentum_behavior(df["close"], _all(df), P)["label"] == "yes"
 
 
-def test_rimbalzo_piantato_riconosciuto() -> None:
-    # soglia del calo più bassa solo in questo test, per avere abbastanza eventi su 1500 sedute
+def test_planted_rebound_recognised() -> None:
+    # lower drop threshold only in this test, to have enough events over 1500 sessions
     p_rev = {**P, "drop_vol_mult": 1.0}
-    df = _df(_serie_piantata(11, "rimbalzo", p_rev))
-    ris = st.reversion_behavior(df["close"], _tutta(df), p_rev)
-    assert ris["etichetta"] == "sì", ris
+    df = _df(_planted_series(11, "rebound", p_rev))
+    res = st.reversion_behavior(df["close"], _all(df), p_rev)
+    assert res["label"] == "yes", res
 
 
-def test_rumore_puro_raramente_da_si() -> None:
-    """Test STATISTICO (non deterministico per natura), reso ripetibile con 20 semi fissi.
+def test_pure_noise_rarely_gives_yes() -> None:
+    """STATISTICAL test (non-deterministic by nature), made repeatable with 20 fixed seeds.
 
-    Su puro rumore la quota di «sì» deve restare contenuta: al massimo il 30% dei semi.
+    On pure noise the share of «yes» must stay small: at most 30% of the seeds.
     """
-    semi = range(100, 120)
-    si_mom = si_rev = 0
-    for seme in semi:
-        df = _df(_serie_piantata(seme, "nessuno"))
-        si_mom += st.momentum_behavior(df["close"], _tutta(df), P)["etichetta"] == "sì"
-        si_rev += st.reversion_behavior(df["close"], _tutta(df), P)["etichetta"] == "sì"
-    assert si_mom / len(semi) <= 0.30
-    assert si_rev / len(semi) <= 0.30
+    seeds = range(100, 120)
+    yes_mom = yes_rev = 0
+    for seed in seeds:
+        df = _df(_planted_series(seed, "none"))
+        yes_mom += st.momentum_behavior(df["close"], _all(df), P)["label"] == "yes"
+        yes_rev += st.reversion_behavior(df["close"], _all(df), P)["label"] == "yes"
+    assert yes_mom / len(seeds) <= 0.30
+    assert yes_rev / len(seeds) <= 0.30
 
 
-def test_eventi_ravvicinati_eliminati() -> None:
-    eventi = pd.Series([True, True, True, False, False, False, True, True, False, True])
-    tenuti = st.thin_events(eventi, 3)
-    assert list(tenuti[tenuti].index) == [0, 6]  # 1,2 entro 3 sedute da 0; 7,9 entro 3 da 6
+def test_close_events_removed() -> None:
+    events = pd.Series([True, True, True, False, False, False, True, True, False, True])
+    kept = st.thin_events(events, 3)
+    assert list(kept[kept].index) == [0, 6]  # 1,2 within 3 sessions of 0; 7,9 within 3 of 6
 
 
-def test_dati_insufficienti_con_pochi_eventi() -> None:
-    df = _df(_serie_piantata(3, "momentum")[:60], DATE[:60])
-    assert st.momentum_behavior(df["close"], _tutta(df), P)["etichetta"] == "dati insufficienti"
-    assert st.label_behavior(5, 0.1, 9.0, 10, 1.0) == "dati insufficienti"
-    assert st.label_behavior(20, 0.1, 0.5, 10, 1.0) == "incerto"
+def test_insufficient_data_with_few_events() -> None:
+    df = _df(_planted_series(3, "momentum")[:60], DATES[:60])
+    assert st.momentum_behavior(df["close"], _all(df), P)["label"] == "insufficient data"
+    assert st.label_behavior(5, 0.1, 9.0, 10, 1.0) == "insufficient data"
+    assert st.label_behavior(20, 0.1, 0.5, 10, 1.0) == "uncertain"
     assert st.label_behavior(20, -0.1, 9.0, 10, 1.0) == "no"
 
 
-def test_stato_di_trend_applicato_al_giorno_successivo() -> None:
-    """Il rendimento di DOMANI dipende dallo stato di OGGI: il divario deve vederlo.
+def test_trend_state_applied_to_the_next_day() -> None:
+    """TOMORROW's return depends on TODAY's state: the gap must see it.
 
-    Se lo studio usasse per errore il rendimento dello stesso giorno, i segni non
-    sarebbero quelli piantati; verifichiamo anche il valore con un calcolo a mano.
+    If the study used the same day's return by mistake, the signs would not be
+    the planted ones; we also check the value with a hand calculation.
     """
     rng = np.random.default_rng(5)
-    prezzi = [100.0 + rng.normal(0, 1) for _ in range(P["trend_sma"])]
+    prices = [100.0 + rng.normal(0, 1) for _ in range(P["trend_sma"])]
     for _ in range(N - P["trend_sma"]):
-        sopra = prezzi[-1] > np.mean(prezzi[-P["trend_sma"]:])
-        prezzi.append(prezzi[-1] * (1 + (0.004 if sopra else -0.004) + rng.normal(0, 0.01)))
-    df = _df(np.array(prezzi))
-    ris = st.trend_gap(df["close"], _tutta(df), P)
-    assert ris["rend_ann_sopra"] > 0 > ris["rend_ann_sotto"]
+        above = prices[-1] > np.mean(prices[-P["trend_sma"]:])
+        prices.append(prices[-1] * (1 + (0.004 if above else -0.004) + rng.normal(0, 0.01)))
+    df = _df(np.array(prices))
+    res = st.trend_gap(df["close"], _all(df), P)
+    assert res["ann_return_above"] > 0 > res["ann_return_below"]
 
     close = df["close"]
-    media = sma(close, P["trend_sma"])
-    domani = close.pct_change().shift(-1)
-    validi = media.notna() & domani.notna()
-    atteso = domani[validi & (close > media)].mean() * 252
-    assert math.isclose(ris["rend_ann_sopra"], atteso)
+    avg = sma(close, P["trend_sma"])
+    tomorrow = close.pct_change().shift(-1)
+    valid = avg.notna() & tomorrow.notna()
+    expected = tomorrow[valid & (close > avg)].mean() * 252
+    assert math.isclose(res["ann_return_above"], expected)
 
 
-def test_asset_difensivo_costruito_ad_hoc() -> None:
+def test_defensive_asset_built_ad_hoc() -> None:
     rng = np.random.default_rng(21)
     r_ben = rng.normal(0, 0.01, N)
     r_asset = -0.6 * r_ben + 0.002 + rng.normal(0, 0.003, N)
     ben = _df(100 * np.cumprod(1 + r_ben))
     asset = _df(100 * np.cumprod(1 + r_asset))
-    ris = st.defensive_behavior(asset["close"], ben["close"], _tutta(asset), P)
-    assert ris["difensivo"] == "difensivo"
-    assert ris["corr_benchmark_giu"] < 0
-    ris_ben = st.defensive_behavior(ben["close"], ben["close"], _tutta(ben), P)
-    assert ris_ben["difensivo"] == "non difensivo"  # correlazione 1 con se stesso
+    res = st.defensive_behavior(asset["close"], ben["close"], _all(asset), P)
+    assert res["defensive"] == "defensive"
+    assert res["corr_bench_down"] < 0
+    res_ben = st.defensive_behavior(ben["close"], ben["close"], _all(ben), P)
+    assert res_ben["defensive"] == "not defensive"  # correlation 1 with itself
 
 
-# ------------------------------------------------------------ studio completo e futuro avvelenato
-def _cfg_sintetica() -> dict[str, Any]:
-    cfg = copy.deepcopy(load_config(RADICE))
+# ------------------------------------------------------------ complete study and poisoned future
+def _synthetic_cfg() -> dict[str, Any]:
+    cfg = copy.deepcopy(load_config(ROOT))
     s = cfg["settings"]
     s["universe"]["study_tickers"] = ["BEN", "AAA", "BBB"]
-    s["windows"].update(selection_start=str(DATE[300].date()), selection_end=str(DATE[1200].date()),
-                        lock_start=str(DATE[1201].date()))
+    s["windows"].update(selection_start=str(DATES[300].date()), selection_end=str(DATES[1200].date()),
+                        lock_start=str(DATES[1201].date()))
     s["regimes"] = {k: P[k] for k in ("trend_sma", "vol_lookback", "vol_baseline_lookback")}
     s["asset_study"] = {k: v for k, v in P.items() if k not in s["regimes"]}
     return cfg
 
 
-def _dati_sintetici(avvelena: bool) -> dict[str, pd.DataFrame]:
-    dati = {"BEN": _serie_piantata(31, "nessuno"), "AAA": _serie_piantata(32, "momentum"),
-            "BBB": _serie_piantata(33, "rimbalzo")}
-    if avvelena:  # valori ASSURDI dopo selection_end: non devono cambiare nulla
-        for nome in dati:
-            dati[nome] = dati[nome].copy()
-            dati[nome][1201:] = np.where(np.arange(N - 1201) % 2, 1e9, 1e-3)
-    return {t: _df(v) for t, v in dati.items()}
+def _synthetic_data(poison: bool) -> dict[str, pd.DataFrame]:
+    data = {"BEN": _planted_series(31, "none"), "AAA": _planted_series(32, "momentum"),
+            "BBB": _planted_series(33, "rebound")}
+    if poison:  # ABSURD values after selection_end: they must change nothing
+        for name in data:
+            data[name] = data[name].copy()
+            data[name][1201:] = np.where(np.arange(N - 1201) % 2, 1e9, 1e-3)
+    return {t: _df(v) for t, v in data.items()}
 
 
-def _maschera(df: pd.DataFrame, cfg: dict[str, Any]) -> pd.Series:
+def _mask(df: pd.DataFrame, cfg: dict[str, Any]) -> pd.Series:
     w = cfg["settings"]["windows"]
     return pd.Series((df.index >= pd.Timestamp(w["selection_start"])) &
                      (df.index <= pd.Timestamp(w["selection_end"])), index=df.index)
 
 
-def _esegui(avvelena: bool):
-    dati = _dati_sintetici(avvelena)
-    return st.run_asset_study(_cfg_sintetica(), loader=lambda t, c: dati[t], mask_fn=_maschera)
+def _run(poison: bool):
+    data = _synthetic_data(poison)
+    return st.run_asset_study(_synthetic_cfg(), loader=lambda t, c: data[t], mask_fn=_mask)
 
 
-def test_nessuna_lettura_del_futuro_con_valori_avvelenati() -> None:
-    puliti, corr_p, giu_p, _ = _esegui(avvelena=False)
-    avvelenati, corr_a, giu_a, _ = _esegui(avvelena=True)
-    pd.testing.assert_frame_equal(puliti, avvelenati)
-    pd.testing.assert_frame_equal(corr_p, corr_a)
-    pd.testing.assert_frame_equal(giu_p, giu_a)
+def test_no_read_of_the_future_with_poisoned_values() -> None:
+    clean, corr_c, down_c, _ = _run(poison=False)
+    poisoned, corr_p, down_p, _ = _run(poison=True)
+    pd.testing.assert_frame_equal(clean, poisoned)
+    pd.testing.assert_frame_equal(corr_c, corr_p)
+    pd.testing.assert_frame_equal(down_c, down_p)
 
 
-def test_studio_completo_struttura() -> None:
-    tabella, corr, corr_giu, avvisi = _esegui(avvelena=False)
-    assert list(tabella.index) == ["BEN", "AAA", "BBB"]
-    assert tabella.loc["BEN", "difensivo"] == "benchmark"
-    assert tabella["etichetta"].notna().all()
-    assert tabella["descrizione"].str.startswith("Nella finestra di selezione:").all()
+def test_complete_study_structure() -> None:
+    table, corr, corr_down, warnings = _run(poison=False)
+    assert list(table.index) == ["BEN", "AAA", "BBB"]
+    assert table.loc["BEN", "defensive"] == "benchmark"
+    assert table["label"].notna().all()
+    assert table["description"].str.startswith("In the selection window:").all()
     assert np.allclose(np.diag(corr.to_numpy()), 1.0)
-    assert corr_giu.shape == corr.shape
-    assert avvisi == []
+    assert corr_down.shape == corr.shape
+    assert warnings == []
 
 
-def test_ticker_senza_dati_saltato_con_avviso() -> None:
-    dati = _dati_sintetici(False)
-    del dati["BBB"]
+def test_ticker_without_data_skipped_with_warning() -> None:
+    data = _synthetic_data(False)
+    del data["BBB"]
 
     def loader(t: str, c: dict) -> pd.DataFrame:
-        if t not in dati:
+        if t not in data:
             raise FileNotFoundError(f"{t}.csv")
-        return dati[t]
+        return data[t]
 
-    tabella, _, _, avvisi = st.run_asset_study(_cfg_sintetica(), loader=loader, mask_fn=_maschera)
-    assert "BBB" not in tabella.index
-    assert any("BBB" in a for a in avvisi)
+    table, _, _, warnings = st.run_asset_study(_synthetic_cfg(), loader=loader, mask_fn=_mask)
+    assert "BBB" not in table.index
+    assert any("BBB" in a for a in warnings)

@@ -1,18 +1,18 @@
-"""Dai pesi approvati agli ordini, con identificativi deterministici (prompt 14.2).
+"""From approved weights to orders, with deterministic identifiers (prompt 14.2).
 
-Il ciclo serale decide; il broker esegue all'apertura. Il sistema deve poter essere rieseguito
-senza danni: lo stesso ordine ha SEMPRE lo stesso identificativo (client_order_id), quindi un
-secondo invio viene rifiutato dal broker come doppione e riconosciuto come «già inviato».
+The evening cycle decides; the broker executes at the open. The system must be able to run again
+without damage: the same order ALWAYS has the same identifier (client_order_id), so a
+second submission is rejected by the broker as a duplicate and recognised as «already sent».
 
-Funzioni:
-- make_client_order_id: identificativo leggibile e ripetibile, senza dati personali;
-- build_orders: confronta pesi approvati e stato; uscite prima delle entrate; azioni intere;
-- build_stop_orders: ordini stop sulle entrate eseguite, al prezzo REALE di esecuzione;
-- queue_orders: scrive nello stato PRIMA di inviare (write-ahead) e invia uno alla volta;
-- cancel_stop_before_exit: annulla lo stop di una posizione prima di accodarne l'uscita.
+Functions:
+- make_client_order_id: readable and repeatable identifier, with no personal data;
+- build_orders: compares approved weights and state; exits before entries; whole shares;
+- build_stop_orders: stop orders on the filled entries, at the REAL fill price;
+- queue_orders: writes into the state BEFORE sending (write-ahead) and sends one at a time;
+- cancel_stop_before_exit: cancels the stop of a position before queueing its exit.
 
-Nessuna funzione ritenta un invio: dopo un errore di rete si interroga il broker con il
-client_order_id e si decide.
+No function retries a submission: after a network error the broker is queried with the
+client_order_id and a decision is made.
 """
 from __future__ import annotations
 
@@ -36,41 +36,41 @@ from tsystem.execution.broker_base import (
     OrderStatus,
 )
 from tsystem.execution.state import (
-    STATI_IN_CODA,
+    QUEUED_STATES,
     find_order,
     find_position,
     save_state,
     stop_is_triggered,
 )
 
-PREFISSO = "ts"
-MOTIVO_PICCOLA = "posizione troppo piccola per questo conto"
-_SIGLA_LATO = {"buy": "b", "sell": "s"}
-_SIGLA_TIPO = {"open": "op", "stop": "st"}
+PREFIX = "ts"
+SMALL_REASON = "position too small for this account"
+_SIDE_CODE = {"buy": "b", "sell": "s"}
+_TYPE_CODE = {"open": "op", "stop": "st"}
 
 
-def make_client_order_id(giorno: date, componente: str, ticker: str, lato: str, tipo: str) -> str:
-    """Identificativo deterministico: ts-AAAAMMGG-componente-TICKER-lato-tipo-controllo.
+def make_client_order_id(day: date, component: str, ticker: str, side: str, kind: str) -> str:
+    """Deterministic identifier: ts-YYYYMMDD-component-TICKER-side-type-check.
 
-    Lo stesso insieme di argomenti produce sempre la stessa stringa; cambiare uno qualsiasi degli
-    argomenti la cambia (il «controllo» di 6 caratteri è un'impronta di tutti i campi, così due
-    componenti con nomi simili restano distinti anche dopo l'accorciamento). Solo lettere, cifre e
-    trattini; lunghezza ben sotto i 128 caratteri documentati dal broker. Nessun dato personale.
+    The same set of arguments always produces the same string; changing any of the
+    arguments changes it (the 6-character «check» is a fingerprint of all the fields, so two
+    components with similar names stay distinct even after shortening). Only letters, digits and
+    hyphens; length well below the 128 characters documented by the broker. No personal data.
     """
-    if lato not in _SIGLA_LATO or tipo not in _SIGLA_TIPO:
-        raise ValueError(f"Lato o tipo non validi: {lato!r}, {tipo!r}.")
-    if not componente or not ticker:
-        raise ValueError("Componente e ticker sono obbligatori per l'identificativo.")
-    comp = re.sub(r"[^A-Za-z0-9]", "", componente)[:24] or "x"
+    if side not in _SIDE_CODE or kind not in _TYPE_CODE:
+        raise ValueError(f"Side or type not valid: {side!r}, {kind!r}.")
+    if not component or not ticker:
+        raise ValueError("Component and ticker are required for the identifier.")
+    comp = re.sub(r"[^A-Za-z0-9]", "", component)[:24] or "x"
     tick = re.sub(r"[^A-Za-z0-9]", "", ticker.upper())[:10] or "x"
-    impronta = hashlib.sha256(
-        f"{giorno.isoformat()}|{componente}|{ticker.upper()}|{lato}|{tipo}".encode("utf-8")).hexdigest()[:6]
-    return f"{PREFISSO}-{giorno:%Y%m%d}-{comp}-{tick}-{_SIGLA_LATO[lato]}-{_SIGLA_TIPO[tipo]}-{impronta}"
+    check = hashlib.sha256(
+        f"{day.isoformat()}|{component}|{ticker.upper()}|{side}|{kind}".encode("utf-8")).hexdigest()[:6]
+    return f"{PREFIX}-{day:%Y%m%d}-{comp}-{tick}-{_SIDE_CODE[side]}-{_TYPE_CODE[kind]}-{check}"
 
 
 @dataclass(frozen=True)
 class PlannedOrder:
-    """Ordine costruito dal sistema, con il motivo leggibile."""
+    """Order built by the system, with the readable reason."""
 
     component: str
     ticker: str
@@ -85,9 +85,9 @@ class PlannedOrder:
 
     @property
     def est_value(self) -> float | None:
-        """Valore stimato all'ultima chiusura (o al prezzo di stop)."""
-        prezzo = self.ref_price if self.ref_price is not None else self.stop_price
-        return None if prezzo is None else round(self.qty * prezzo, 2)
+        """Estimated value at the last close (or at the stop price)."""
+        price = self.ref_price if self.ref_price is not None else self.stop_price
+        return None if price is None else round(self.qty * price, 2)
 
     def to_request(self) -> OrderRequest:
         return OrderRequest(client_order_id=self.client_order_id, ticker=self.ticker, side=self.side,
@@ -96,7 +96,7 @@ class PlannedOrder:
 
 @dataclass
 class OrderPlan:
-    """Risultato di build_orders."""
+    """Result of build_orders."""
 
     orders: list[PlannedOrder] = field(default_factory=list)
     discarded: list[dict[str, Any]] = field(default_factory=list)
@@ -104,332 +104,331 @@ class OrderPlan:
     stop_flags_to_clear: list[tuple[str, str]] = field(default_factory=list)
 
 
-def _componenti(pesi: dict[str, Any]) -> dict[str, dict[str, float]]:
-    """{componente: {ticker: peso}} da {"core": {...}, "sleeves": {id: {...}}}."""
-    risultato = {"core": dict(pesi.get("core") or {})}
-    for ident, d in (pesi.get("sleeves") or {}).items():
+def _components(weights: dict[str, Any]) -> dict[str, dict[str, float]]:
+    """{component: {ticker: weight}} from {"core": {...}, "sleeves": {id: {...}}}."""
+    result = {"core": dict(weights.get("core") or {})}
+    for ident, d in (weights.get("sleeves") or {}).items():
         if ident == "core":
-            raise ValueError("Un satellite non può chiamarsi «core».")
-        risultato[str(ident)] = dict(d or {})
-    return risultato
+            raise ValueError("A sleeve cannot be called «core».")
+        result[str(ident)] = dict(d or {})
+    return result
 
 
-def _stop_pct(cfg: dict[str, Any], componente: str) -> float | None:
-    """Percentuale di stop del satellite dal registro; il core non ha stop."""
-    if componente == "core":
+def _stop_pct(cfg: dict[str, Any], component: str) -> float | None:
+    """Stop percentage of the sleeve from the registry; the core has no stop."""
+    if component == "core":
         return None
-    for scheda in (cfg.get("strategies") or {}).get("sleeves") or []:
-        if scheda.get("id") == componente:
-            valore = scheda.get("stop_pct")
-            return None if valore is None else float(valore)
-    raise ValueError(f"Satellite «{componente}» non presente nel registro delle strategie.")
+    for card in (cfg.get("strategies") or {}).get("sleeves") or []:
+        if card.get("id") == component:
+            value = card.get("stop_pct")
+            return None if value is None else float(value)
+    raise ValueError(f"Sleeve «{component}» not present in the strategy registry.")
 
 
 def build_orders(approved_weights: dict[str, Any], state: dict[str, Any], prices: dict[str, float],
-                 account: AccountInfo, cfg: dict[str, Any], data_decisione: date) -> OrderPlan:
-    """Costruisce gli ordini della sera. Funzione pura: non modifica lo stato e non chiama il broker.
+                 account: AccountInfo, cfg: dict[str, Any], decision_date: date) -> OrderPlan:
+    """Builds the evening's orders. Pure function: it does not change the state and does not call the broker.
 
-    - USCITE: target 0 (o componente assente) con posizione «aperta» → tutte le azioni.
-    - ENTRATE: target > 0, nessuna posizione, nessuno stop attivato →
-      azioni = parte intera di (peso × equity × (1 − cash_buffer_pct/100) / ultima chiusura).
-      Il prezzo di riferimento è l'ULTIMA CHIUSURA: l'apertura di domani non si conosce.
-    - Nessun ridimensionamento delle posizioni aperte.
-    - Liquidità: cassa + incasso STIMATO delle uscite della stessa sera (alla ultima chiusura,
-      scontato della riserva). Uscite ed entrate si eseguono alla stessa apertura, quindi gli
-      incassi finanziano le entrate. Un'entrata che supera la liquidità si riduce; se diventa
-      troppo piccola si scarta con il motivo.
+    - EXITS: target 0 (or component missing) with an «open» position → all the shares.
+    - ENTRIES: target > 0, no position, no stop triggered →
+      shares = integer part of (weight × equity × (1 − cash_buffer_pct/100) / last close).
+      The reference price is the LAST CLOSE: tomorrow's open is not known.
+    - No resizing of open positions.
+    - Cash: cash + ESTIMATED proceeds of the same evening's exits (at the last close,
+      discounted by the buffer). Exits and entries are executed at the same open, so the
+      proceeds fund the entries. An entry that exceeds the cash is reduced; if it becomes
+      too small it is discarded with the reason.
     """
     ex = cfg["settings"]["execution"]
-    riserva = float(ex["cash_buffer_pct"]) / 100
-    minimo = float(cfg["settings"]["sizing"]["min_order_value"])
+    buffer = float(ex["cash_buffer_pct"]) / 100
+    minimum = float(cfg["settings"]["sizing"]["min_order_value"])
     equity = float(account.equity)
     if not math.isfinite(equity) or equity <= 0:
-        raise ValueError("Equity del conto non valida: nel dubbio non si costruiscono ordini.")
-    piano = OrderPlan()
-    target = _componenti(approved_weights)
+        raise ValueError("Account equity not valid: when in doubt no orders are built.")
+    plan = OrderPlan()
+    target = _components(approved_weights)
     for p in state["positions"]:
         target.setdefault(p["component"], {})
 
-    def scarta(comp: str, ticker: str, lato: str, motivo: str) -> None:
-        piano.discarded.append({"component": comp, "ticker": ticker, "side": lato, "reason": motivo})
+    def discard(comp: str, ticker: str, side: str, reason: str) -> None:
+        plan.discarded.append({"component": comp, "ticker": ticker, "side": side, "reason": reason})
 
-    def prezzo_di(ticker: str) -> float | None:
+    def price_of(ticker: str) -> float | None:
         v = prices.get(ticker)
         if v is None or isinstance(v, bool):
             return None
         v = float(v)
         return v if math.isfinite(v) and v > 0 else None
 
-    uscite: list[PlannedOrder] = []
-    entrate: list[PlannedOrder] = []
+    exits: list[PlannedOrder] = []
+    entries: list[PlannedOrder] = []
     for comp in sorted(target, key=lambda c: (c != "core", c)):
-        pesi = target[comp]
-        tickers = sorted(set(pesi) | {p["ticker"] for p in state["positions"] if p["component"] == comp})
+        weights = target[comp]
+        tickers = sorted(set(weights) | {p["ticker"] for p in state["positions"] if p["component"] == comp})
         for ticker in tickers:
-            peso = float(pesi.get(ticker, 0.0) or 0.0)
-            if peso < 0:
-                raise ValueError(f"{comp}/{ticker}: peso negativo, il sistema non apre posizioni corte.")
+            weight = float(weights.get(ticker, 0.0) or 0.0)
+            if weight < 0:
+                raise ValueError(f"{comp}/{ticker}: negative weight, the system does not open short positions.")
             pos = find_position(state, comp, ticker)
-            if peso <= 0:
+            if weight <= 0:
                 if stop_is_triggered(state, comp, ticker):
-                    piano.stop_flags_to_clear.append((comp, ticker))
+                    plan.stop_flags_to_clear.append((comp, ticker))
                 if pos is None:
                     continue
-                if pos["status"] == "in_uscita":
-                    piano.notes.append(f"{comp}/{ticker}: uscita già accodata.")
+                if pos["status"] == "exiting":
+                    plan.notes.append(f"{comp}/{ticker}: exit already queued.")
                     continue
-                if pos["status"] == "in_ingresso":
-                    scarta(comp, ticker, "sell", "ingresso non ancora confermato: nessuna uscita su azioni "
-                                                 "non verificate")
+                if pos["status"] == "entering":
+                    discard(comp, ticker, "sell", "entry not yet confirmed: no exit on unverified "
+                                                  "shares")
                     continue
-                uscite.append(PlannedOrder(
+                exits.append(PlannedOrder(
                     component=comp, ticker=ticker, side="sell", qty=int(pos["shares"]), order_type="open",
-                    client_order_id=make_client_order_id(data_decisione, comp, ticker, "sell", "open"),
-                    reason="target a zero: uscita", ref_price=prezzo_di(ticker)))
+                    client_order_id=make_client_order_id(decision_date, comp, ticker, "sell", "open"),
+                    reason="target at zero: exit", ref_price=price_of(ticker)))
                 continue
             if pos is not None:
-                continue  # posizione già presente: nessun ridimensionamento
+                continue  # position already present: no resizing
             if stop_is_triggered(state, comp, ticker):
-                scarta(comp, ticker, "buy", "stop scattato: nessun rientro finché il target non torna a zero")
+                discard(comp, ticker, "buy", "stop triggered: no re-entry until the target returns to zero")
                 continue
-            prezzo = prezzo_di(ticker)
-            if prezzo is None:
-                scarta(comp, ticker, "buy", "prezzo di riferimento mancante: nel dubbio non si entra")
+            price = price_of(ticker)
+            if price is None:
+                discard(comp, ticker, "buy", "reference price missing: when in doubt, no entry")
                 continue
-            azioni = math.floor(peso * equity * (1 - riserva) / prezzo)
-            if azioni <= 0 or azioni * prezzo < minimo:
-                scarta(comp, ticker, "buy", MOTIVO_PICCOLA)
+            shares = math.floor(weight * equity * (1 - buffer) / price)
+            if shares <= 0 or shares * price < minimum:
+                discard(comp, ticker, "buy", SMALL_REASON)
                 continue
-            entrate.append(PlannedOrder(
-                component=comp, ticker=ticker, side="buy", qty=azioni, order_type="open",
-                client_order_id=make_client_order_id(data_decisione, comp, ticker, "buy", "open"),
-                reason=f"target {peso:.2%}: entrata", ref_price=prezzo, stop_pct=_stop_pct(cfg, comp)))
+            entries.append(PlannedOrder(
+                component=comp, ticker=ticker, side="buy", qty=shares, order_type="open",
+                client_order_id=make_client_order_id(decision_date, comp, ticker, "buy", "open"),
+                reason=f"target {weight:.2%}: entry", ref_price=price, stop_pct=_stop_pct(cfg, comp)))
 
-    incassi = sum(o.qty * o.ref_price for o in uscite if o.ref_price is not None)
-    if any(o.ref_price is None for o in uscite):
-        piano.notes.append("Incasso di un'uscita non stimabile (prezzo mancante): non conteggiato nella liquidità.")
-    disponibile = float(account.cash) + incassi * (1 - riserva)
-    if incassi:
-        piano.notes.append(f"Liquidità per le entrate: cassa {account.cash:,.2f} + incasso STIMATO delle uscite "
-                           f"{incassi:,.2f} all'ultima chiusura, scontato del {riserva:.0%}.")
-    approvate: list[PlannedOrder] = []
-    for o in entrate:
+    proceeds = sum(o.qty * o.ref_price for o in exits if o.ref_price is not None)
+    if any(o.ref_price is None for o in exits):
+        plan.notes.append("Proceeds of an exit cannot be estimated (price missing): not counted in the cash.")
+    available = float(account.cash) + proceeds * (1 - buffer)
+    if proceeds:
+        plan.notes.append(f"Cash for the entries: cash {account.cash:,.2f} + ESTIMATED proceeds of the exits "
+                          f"{proceeds:,.2f} at the last close, discounted by {buffer:.0%}.")
+    approved: list[PlannedOrder] = []
+    for o in entries:
         assert o.ref_price is not None
-        costo = o.qty * o.ref_price
-        if costo > disponibile:
-            ridotte = math.floor(max(disponibile, 0.0) / o.ref_price)
-            if ridotte <= 0 or ridotte * o.ref_price < minimo:
-                scarta(o.component, o.ticker, "buy", f"{MOTIVO_PICCOLA} (liquidità insufficiente)")
+        cost = o.qty * o.ref_price
+        if cost > available:
+            reduced = math.floor(max(available, 0.0) / o.ref_price)
+            if reduced <= 0 or reduced * o.ref_price < minimum:
+                discard(o.component, o.ticker, "buy", f"{SMALL_REASON} (insufficient cash)")
                 continue
-            o = PlannedOrder(**{**o.__dict__, "qty": ridotte,
-                                "reason": o.reason + f"; ridotta da {o.qty} a {ridotte} azioni per liquidità"})
-            costo = ridotte * o.ref_price
-        disponibile -= costo
-        approvate.append(o)
-    piano.orders = uscite + approvate
-    return piano
+            o = PlannedOrder(**{**o.__dict__, "qty": reduced,
+                                "reason": o.reason + f"; reduced from {o.qty} to {reduced} shares for cash"})
+            cost = reduced * o.ref_price
+        available -= cost
+        approved.append(o)
+    plan.orders = exits + approved
+    return plan
 
 
-def _arrotonda_stop(prezzo: float) -> float:
-    """Arrotonda il prezzo di stop al centesimo VERSO L'ALTO: la perdita non supera mai stop_pct.
+def _round_stop(price: float) -> float:
+    """Rounds the stop price UP to the cent: the loss never exceeds stop_pct.
 
-    Si usa il centesimo perché la documentazione consultata non indica un'altra regola di tick.
+    The cent is used because the documentation consulted does not give another tick rule.
     """
-    return float(Decimal(str(prezzo)).quantize(Decimal("0.01"), rounding=ROUND_CEILING))
+    return float(Decimal(str(price)).quantize(Decimal("0.01"), rounding=ROUND_CEILING))
 
 
 def build_stop_orders(state: dict[str, Any], fills: list[OrderStatus], cfg: dict[str, Any],
-                      data: date) -> list[PlannedOrder]:
-    """Ordini stop per le entrate appena eseguite (anche in parte), al prezzo REALE di esecuzione.
+                      day: date) -> list[PlannedOrder]:
+    """Stop orders for the entries just filled (even partly), at the REAL fill price.
 
-    Ogni esecuzione si collega alla posizione tramite il registro degli ordini dello stato. Il core
-    non ha stop. Le azioni protette sono quelle davvero eseguite.
+    Each fill is linked to the position through the order ledger of the state. The core
+    has no stop. The shares protected are those actually filled.
     """
-    stop: list[PlannedOrder] = []
+    stops: list[PlannedOrder] = []
     for fill in fills:
-        if fill.status not in ("eseguito", "parzialmente_eseguito") or fill.qty_filled <= 0:
+        if fill.status not in ("filled", "partially_filled") or fill.qty_filled <= 0:
             continue
-        voce = find_order(state, fill.client_order_id)
-        if voce is None or voce.get("side") != "buy" or voce.get("order_type") != "open":
+        entry = find_order(state, fill.client_order_id)
+        if entry is None or entry.get("side") != "buy" or entry.get("order_type") != "open":
             continue
-        comp, ticker = voce["component"], voce["ticker"]
+        comp, ticker = entry["component"], entry["ticker"]
         pct = _stop_pct(cfg, comp)
         if pct is None:
             continue
         if fill.avg_fill_price is None or fill.avg_fill_price <= 0:
-            raise BrokerError(f"{comp}/{ticker}: esecuzione senza prezzo medio: impossibile calcolare lo stop.")
-        prezzo_stop = _arrotonda_stop(fill.avg_fill_price * (1 - pct / 100))
-        stop.append(PlannedOrder(
+            raise BrokerError(f"{comp}/{ticker}: fill without average price: the stop cannot be computed.")
+        stop_price = _round_stop(fill.avg_fill_price * (1 - pct / 100))
+        stops.append(PlannedOrder(
             component=comp, ticker=ticker, side="sell", qty=int(fill.qty_filled), order_type="stop",
-            client_order_id=make_client_order_id(data, comp, ticker, "sell", "stop"),
-            reason=f"stop al {pct:g}% sotto l'esecuzione a {fill.avg_fill_price:.2f}",
-            stop_price=prezzo_stop, stop_pct=pct))
-    return stop
+            client_order_id=make_client_order_id(day, comp, ticker, "sell", "stop"),
+            reason=f"stop {pct:g}% below the fill at {fill.avg_fill_price:.2f}",
+            stop_price=stop_price, stop_pct=pct))
+    return stops
 
 
 @dataclass(frozen=True)
 class QueueResult:
-    """Esito dell'accodamento di un ordine."""
+    """Outcome of queueing an order."""
 
     client_order_id: str
-    outcome: str        # "accettato", "gia_inviato", "rifiutato", "da_ripetere", "non_inviato"
+    outcome: str        # "accepted", "already_sent", "rejected", "to_retry", "not_sent"
     detail: str = ""
 
 
-def _coincide(trovato: OrderStatus, ordine: PlannedOrder) -> bool:
-    return (trovato.ticker == ordine.ticker and trovato.side == ordine.side
-            and trovato.qty_requested == ordine.qty and trovato.order_type == ordine.order_type)
+def _matches(found: OrderStatus, order: PlannedOrder) -> bool:
+    return (found.ticker == order.ticker and found.side == order.side
+            and found.qty_requested == order.qty and found.order_type == order.order_type)
 
 
-def cancel_stop_before_exit(broker: Broker, posizione: dict[str, Any], state: dict[str, Any]) -> tuple[bool, str]:
-    """Annulla lo stop di una posizione prima dell'uscita: il broker non accetta due ordini che
-    impegnano le stesse azioni.
+def cancel_stop_before_exit(broker: Broker, position: dict[str, Any], state: dict[str, Any]) -> tuple[bool, str]:
+    """Cancels the stop of a position before the exit: the broker does not accept two orders that
+    commit the same shares.
 
-    Restituisce (si può inviare l'uscita?, spiegazione). Se l'annullamento fallisce, o se lo stop
-    risulta già eseguito, l'uscita NON va inviata.
+    Returns (can the exit be sent?, explanation). If the cancellation fails, or if the stop
+    turns out to be already filled, the exit must NOT be sent.
     """
-    stop_id = posizione.get("stop_order_id")
+    stop_id = position.get("stop_order_id")
     if not stop_id:
-        return True, "nessuno stop da annullare"
-    trovato = broker.get_order_by_client_id(stop_id)
-    if trovato is None:
-        return False, f"stop {stop_id} non trovato presso il broker: verifica con la riconciliazione"
-    if trovato.status in ("eseguito", "parzialmente_eseguito"):
-        return False, f"stop {stop_id} già eseguito: la posizione potrebbe non esistere più"
-    if trovato.vivo:
+        return True, "no stop to cancel"
+    found = broker.get_order_by_client_id(stop_id)
+    if found is None:
+        return False, f"stop {stop_id} not found at the broker: check with the reconciliation"
+    if found.status in ("filled", "partially_filled"):
+        return False, f"stop {stop_id} already filled: the position might no longer exist"
+    if found.live:
         try:
-            broker.cancel_order(trovato.broker_order_id)
+            broker.cancel_order(found.broker_order_id)
         except BrokerError as exc:
-            return False, f"annullamento dello stop {stop_id} fallito: {exc}"
-    voce = find_order(state, stop_id)
-    if voce is not None:
-        voce["status"] = "annullato"
-    posizione["stop_order_id"] = None
-    posizione["stop_price"] = None
-    return True, f"stop {stop_id} annullato prima dell'uscita"
+            return False, f"cancellation of the stop {stop_id} failed: {exc}"
+    entry = find_order(state, stop_id)
+    if entry is not None:
+        entry["status"] = "canceled"
+    position["stop_order_id"] = None
+    position["stop_price"] = None
+    return True, f"stop {stop_id} canceled before the exit"
 
 
-def _registra(state: dict[str, Any], ordine: PlannedOrder, data: date) -> dict[str, Any]:
-    voce = find_order(state, ordine.client_order_id)
-    if voce is None:
-        voce = {"client_order_id": ordine.client_order_id, "status": "da_inviare", "component": ordine.component,
-                "ticker": ordine.ticker, "side": ordine.side, "qty": ordine.qty, "order_type": ordine.order_type,
-                "stop_price": ordine.stop_price, "decision_date": data.isoformat(), "broker_order_id": None,
-                "detail": ordine.reason}
-        state["pending_orders"].append(voce)
-    return voce
+def _record(state: dict[str, Any], order: PlannedOrder, day: date) -> dict[str, Any]:
+    entry = find_order(state, order.client_order_id)
+    if entry is None:
+        entry = {"client_order_id": order.client_order_id, "status": "to_send", "component": order.component,
+                 "ticker": order.ticker, "side": order.side, "qty": order.qty, "order_type": order.order_type,
+                 "stop_price": order.stop_price, "decision_date": day.isoformat(), "broker_order_id": None,
+                 "detail": order.reason}
+        state["pending_orders"].append(entry)
+    return entry
 
 
-def _dopo_accettazione(state: dict[str, Any], ordine: PlannedOrder, data: date) -> None:
-    """Aggiorna le posizioni quando un ordine risulta accettato presso il broker."""
-    pos = find_position(state, ordine.component, ordine.ticker)
-    if ordine.order_type == "open" and ordine.side == "buy" and pos is None:
+def _after_acceptance(state: dict[str, Any], order: PlannedOrder, day: date) -> None:
+    """Updates the positions when an order turns out to be accepted at the broker."""
+    pos = find_position(state, order.component, order.ticker)
+    if order.order_type == "open" and order.side == "buy" and pos is None:
         state["positions"].append({
-            "component": ordine.component, "ticker": ordine.ticker, "shares": ordine.qty,
-            "entry_date": data.isoformat(), "entry_price": None, "stop_pct": ordine.stop_pct,
-            "stop_price": None, "stop_order_id": None, "status": "in_ingresso"})
-    elif ordine.order_type == "open" and ordine.side == "sell" and pos is not None:
-        pos["status"] = "in_uscita"
-    elif ordine.order_type == "stop" and pos is not None:
-        pos["stop_order_id"] = ordine.client_order_id
-        pos["stop_price"] = ordine.stop_price
+            "component": order.component, "ticker": order.ticker, "shares": order.qty,
+            "entry_date": day.isoformat(), "entry_price": None, "stop_pct": order.stop_pct,
+            "stop_price": None, "stop_order_id": None, "status": "entering"})
+    elif order.order_type == "open" and order.side == "sell" and pos is not None:
+        pos["status"] = "exiting"
+    elif order.order_type == "stop" and pos is not None:
+        pos["stop_order_id"] = order.client_order_id
+        pos["stop_price"] = order.stop_price
 
 
-def queue_orders(broker: Broker, ordini: list[PlannedOrder], state: dict[str, Any],
-                 state_path: Path | None = None, data: date | None = None) -> list[QueueResult]:
-    """Accoda gli ordini: prima li scrive nello stato (write-ahead), poi li invia UNO alla volta.
+def queue_orders(broker: Broker, orders: list[PlannedOrder], state: dict[str, Any],
+                 state_path: Path | None = None, day: date | None = None) -> list[QueueResult]:
+    """Queues the orders: first it writes them into the state (write-ahead), then sends them ONE at a time.
 
-    - già accettato nel registro → non si reinvia;
-    - voce «da_inviare»/«da_ripetere» (programma interrotto o rete caduta) → prima si chiede al
-      broker se l'ordine esiste; solo se non esiste si invia;
-    - doppione o altro rifiuto → si interroga il broker: se l'ordine esiste e coincide, è già inviato;
-    - rete non disponibile → NESSUN secondo invio: si interroga il broker; se l'ordine esiste è
-      inviato, altrimenti «da_ripetere» (lo gestirà il ciclo successivo);
-    - chiavi rifiutate → si salva lo stato e si rilancia l'errore: il ciclo si ferma.
-    Con ``state_path`` lo stato è salvato su disco prima di ogni invio e dopo ogni esito.
+    - already accepted in the ledger → not sent again;
+    - entry «to_send»/«to_retry» (program interrupted or network dropped) → first the broker is
+      asked whether the order exists; only if it does not exist is it sent;
+    - duplicate or other rejection → the broker is queried: if the order exists and matches, it was already sent;
+    - network not available → NO second submission: the broker is queried; if the order exists it
+      was sent, otherwise «to_retry» (the next cycle will handle it);
+    - keys refused → the state is saved and the error re-raised: the cycle stops.
+    With ``state_path`` the state is saved to disk before each submission and after each outcome.
     """
-    giorno = data or date.today()
+    today = day or date.today()
 
-    def salva() -> None:
+    def save() -> None:
         if state_path is not None:
             save_state(state, state_path)
 
-    voci = {o.client_order_id: _registra(state, o, giorno) for o in ordini}
-    salva()  # write-ahead: tutto è scritto prima del primo invio
-    esiti: list[QueueResult] = []
-    for ordine in ordini:
-        voce = voci[ordine.client_order_id]
-        if voce["status"] not in ("da_inviare", "da_ripetere"):
-            esiti.append(QueueResult(ordine.client_order_id, "gia_inviato", f"stato nel registro: {voce['status']}"))
+    entries = {o.client_order_id: _record(state, o, today) for o in orders}
+    save()  # write-ahead: everything is written before the first submission
+    outcomes: list[QueueResult] = []
+    for order in orders:
+        entry = entries[order.client_order_id]
+        if entry["status"] not in ("to_send", "to_retry"):
+            outcomes.append(QueueResult(order.client_order_id, "already_sent", f"state in the ledger: {entry['status']}"))
             continue
         try:
-            esistente = broker.get_order_by_client_id(ordine.client_order_id)
+            existing = broker.get_order_by_client_id(order.client_order_id)
         except BrokerAuthError:
-            salva()
+            save()
             raise
         except BrokerError as exc:
-            esiti.append(QueueResult(ordine.client_order_id, "non_inviato",
-                                     f"broker non interrogabile prima dell'invio: {exc}"))
-            voce["status"] = "da_ripetere"
-            salva()
+            outcomes.append(QueueResult(order.client_order_id, "not_sent",
+                                        f"broker cannot be queried before the submission: {exc}"))
+            entry["status"] = "to_retry"
+            save()
             continue
-        if esistente is not None:
-            esito = _accetta(state, voce, ordine, esistente, giorno, "gia_inviato")
-            esiti.append(esito)
-            salva()
+        if existing is not None:
+            outcomes.append(_accept(state, entry, order, existing, today, "already_sent"))
+            save()
             continue
-        if ordine.side == "sell" and ordine.order_type == "open":
-            pos = find_position(state, ordine.component, ordine.ticker)
+        if order.side == "sell" and order.order_type == "open":
+            pos = find_position(state, order.component, order.ticker)
             if pos is not None and pos.get("stop_order_id"):
-                ok, spiegazione = cancel_stop_before_exit(broker, pos, state)
-                salva()
+                ok, explanation = cancel_stop_before_exit(broker, pos, state)
+                save()
                 if not ok:
-                    voce["status"] = "da_ripetere"
-                    voce["detail"] = spiegazione
-                    esiti.append(QueueResult(ordine.client_order_id, "non_inviato", spiegazione))
-                    salva()
+                    entry["status"] = "to_retry"
+                    entry["detail"] = explanation
+                    outcomes.append(QueueResult(order.client_order_id, "not_sent", explanation))
+                    save()
                     continue
         try:
-            risposta = broker.submit_order(ordine.to_request())
-            esiti.append(_accetta(state, voce, ordine, risposta, giorno, "accettato"))
+            response = broker.submit_order(order.to_request())
+            outcomes.append(_accept(state, entry, order, response, today, "accepted"))
         except BrokerAuthError:
-            salva()
+            save()
             raise
         except BrokerRejected as exc:
-            esiti.append(_dopo_errore(broker, state, voce, ordine, giorno, f"rifiutato: {exc.motivo}",
-                                      se_assente="rifiutato"))
+            outcomes.append(_after_error(broker, state, entry, order, today, f"rejected: {exc.reason}",
+                                         if_missing="rejected"))
         except BrokerUnavailable as exc:
-            esiti.append(_dopo_errore(broker, state, voce, ordine, giorno, f"rete: {exc}", se_assente="da_ripetere"))
-        salva()
-    return esiti
+            outcomes.append(_after_error(broker, state, entry, order, today, f"network: {exc}", if_missing="to_retry"))
+        save()
+    return outcomes
 
 
-def _accetta(state: dict[str, Any], voce: dict[str, Any], ordine: PlannedOrder, stato: OrderStatus,
-             giorno: date, esito: str) -> QueueResult:
-    if not _coincide(stato, ordine):
-        voce["status"] = "rifiutato"
-        voce["detail"] = "presso il broker esiste un ordine con lo stesso identificativo ma diverso: verifica a mano"
-        return QueueResult(ordine.client_order_id, "rifiutato", voce["detail"])
-    voce["status"] = stato.status
-    voce["broker_order_id"] = stato.broker_order_id
-    if stato.status in ("rifiutato", "annullato", "scaduto"):
-        voce["detail"] = f"ordine presente presso il broker ma in stato «{stato.status}»"
-        return QueueResult(ordine.client_order_id, "rifiutato", voce["detail"])
-    _dopo_accettazione(state, ordine, giorno)
-    return QueueResult(ordine.client_order_id, esito, f"stato presso il broker: {stato.status}")
+def _accept(state: dict[str, Any], entry: dict[str, Any], order: PlannedOrder, status: OrderStatus,
+            day: date, outcome: str) -> QueueResult:
+    if not _matches(status, order):
+        entry["status"] = "rejected"
+        entry["detail"] = "an order with the same identifier but different exists at the broker: check by hand"
+        return QueueResult(order.client_order_id, "rejected", entry["detail"])
+    entry["status"] = status.status
+    entry["broker_order_id"] = status.broker_order_id
+    if status.status in ("rejected", "canceled", "expired"):
+        entry["detail"] = f"order present at the broker but in state «{status.status}»"
+        return QueueResult(order.client_order_id, "rejected", entry["detail"])
+    _after_acceptance(state, order, day)
+    return QueueResult(order.client_order_id, outcome, f"state at the broker: {status.status}")
 
 
-def _dopo_errore(broker: Broker, state: dict[str, Any], voce: dict[str, Any], ordine: PlannedOrder,
-                 giorno: date, dettaglio: str, se_assente: str) -> QueueResult:
-    """Dopo un rifiuto o un errore di rete: NON si reinvia; si chiede al broker se l'ordine esiste."""
+def _after_error(broker: Broker, state: dict[str, Any], entry: dict[str, Any], order: PlannedOrder,
+                 day: date, detail: str, if_missing: str) -> QueueResult:
+    """After a rejection or a network error: it is NOT sent again; the broker is asked whether the order exists."""
     try:
-        trovato = broker.get_order_by_client_id(ordine.client_order_id)
+        found = broker.get_order_by_client_id(order.client_order_id)
     except BrokerError as exc:
-        voce["status"] = "da_ripetere"
-        voce["detail"] = f"{dettaglio}; verifica impossibile ({exc})"
-        return QueueResult(ordine.client_order_id, "da_ripetere", voce["detail"])
-    if trovato is not None:
-        return _accetta(state, voce, ordine, trovato, giorno, "gia_inviato")
-    voce["status"] = se_assente
-    voce["detail"] = dettaglio
-    return QueueResult(ordine.client_order_id, se_assente, dettaglio)
+        entry["status"] = "to_retry"
+        entry["detail"] = f"{detail}; check impossible ({exc})"
+        return QueueResult(order.client_order_id, "to_retry", entry["detail"])
+    if found is not None:
+        return _accept(state, entry, order, found, day, "already_sent")
+    entry["status"] = if_missing
+    entry["detail"] = detail
+    return QueueResult(order.client_order_id, if_missing, detail)

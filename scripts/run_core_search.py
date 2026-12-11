@@ -1,14 +1,14 @@
-"""Ricerca del core in cinque passi (prompt 13.1). Un passo alla volta, con due approvazioni.
+"""Core search in five steps (prompt 13.1). One step at a time, with two approvals.
 
-Uso:
-  python scripts/run_core_search.py --step 1                 coppie candidate (poi: approvazione)
-  python scripts/run_core_search.py --step 2 --approvato     backtest delle coppie (dopo il tuo «va bene»)
-  python scripts/run_core_search.py --step 3                 vicini dell'interruttore
-  python scripts/run_core_search.py --step 4                 scrive docs/criteri_blocco_core.md (poi: approvazione)
-  python scripts/run_core_search.py --step 5 --approvato     UNA lettura della finestra bloccata
-I passi 1–4 usano solo la finestra di selezione. Il passo 5 legge la finestra bloccata UNA volta
-(registro degli accessi) e scrive l'esito nel blocco core di config/strategies.yaml.
-Ogni passo aggiorna reports/core_search.md e reports/core_search.html.
+Usage:
+  python scripts/run_core_search.py --step 1                 candidate pairs (then: approval)
+  python scripts/run_core_search.py --step 2 --approved      backtest of the pairs (after your «go ahead»)
+  python scripts/run_core_search.py --step 3                 neighbors of the switch
+  python scripts/run_core_search.py --step 4                 writes docs/lock_criteria_core.md (then: approval)
+  python scripts/run_core_search.py --step 5 --approved      ONE read of the lock window
+Steps 1–4 use only the selection window. Step 5 reads the lock window ONCE
+(access ledger) and writes the outcome in the core block of config/strategies.yaml.
+Every step updates reports/core_search.md and reports/core_search.html.
 """
 from __future__ import annotations
 
@@ -20,25 +20,25 @@ from pathlib import Path
 
 import pandas as pd
 
-RADICE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(RADICE / "src"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
 
 from tsystem.backtest import core_search as cs  # noqa: E402
-from tsystem.backtest.collaudo import BacktesterNonCollaudato  # noqa: E402
+from tsystem.backtest.acceptance import BacktesterNotValidated  # noqa: E402
 from tsystem.config.config import ConfigError, load_config, validate_config  # noqa: E402
 from tsystem.data.lock_ledger import LockLedgerError, lock_summary  # noqa: E402
 from tsystem.data.store import DataIntegrityError, LockNotEnabledError, load_selection  # noqa: E402
 from tsystem.learning.experiment_log import trials_for  # noqa: E402
-from tsystem.monitoring.report import box_avvertenza, box_guida, build_page, table_to_html  # noqa: E402
+from tsystem.monitoring.report import build_page, guide_box, table_to_html, warning_box  # noqa: E402
 
-COLONNE = ["engine", "safe", "trend_sma", "trend_buffer_pct", "core_rendimento_netto_pct", "core_drawdown_max_pct",
-           "core_rendimento_drawdown", "rif_rendimento_netto_pct", "rif_drawdown_max_pct", "cambi", "cambi_per_anno",
-           "core_costi", "passa", "motivo"]
+COLUMNS = ["engine", "safe", "trend_sma", "trend_buffer_pct", "core_net_return_pct", "core_max_drawdown_pct",
+           "core_return_drawdown", "bench_net_return_pct", "bench_max_drawdown_pct", "switches", "switches_per_year",
+           "core_costs", "passes", "reason"]
 
 
-def _stato(passo: str):
+def _state(step: str):
     try:
-        return cs.load_state(passo)
+        return cs.load_state(step)
     except FileNotFoundError:
         return None
 
@@ -47,125 +47,127 @@ def _fmt(v):
     return f"{v:,.3f}" if isinstance(v, float) else str(v)
 
 
-def scrivi_rapporto(cfg: dict) -> None:
-    """reports/core_search.md e .html con ciò che è stato eseguito finora."""
-    s1, s2, s3, s5 = _stato("passo1"), _stato("passo2"), _stato("passo3"), _stato("passo5")
-    colpi = lock_summary(cfg)["letture"]
-    tentativi = trials_for(cfg, "core")
-    md = [f"# Ricerca del core — {datetime.now():%Y-%m-%d %H:%M}", "",
-          "Il core si valuta contro il «riferimento»: sempre investiti nel motore alla stessa esposizione. "
-          "Nessuna promessa: è il passato, con costi di esempio.", ""]
-    sezioni = [("Cosa stai guardando", box_guida(md[2]))]
+def write_report(cfg: dict) -> None:
+    """reports/core_search.md and .html with what has been run so far."""
+    s1, s2, s3, s5 = _state("step1"), _state("step2"), _state("step3"), _state("step5")
+    looks = lock_summary(cfg)["reads"]
+    trials = trials_for(cfg, "core")
+    md = [f"# Core search — {datetime.now():%Y-%m-%d %H:%M}", "",
+          "The core is judged against the «benchmark»: always invested in the engine at the same exposure. "
+          "No promise: it is the past, with example costs.", ""]
+    sections = [("What you are looking at", guide_box(md[2]))]
     if s1:
-        t = pd.DataFrame(s1["coppie"])
-        md += ["## Passo 1 — coppie", t.to_markdown(index=False) if hasattr(t, "to_markdown") else t.to_string(), ""]
-        sezioni.append(("Passo 1 — coppie candidate", table_to_html(t, indice=False)))
+        t = pd.DataFrame(s1["pairs"])
+        md += ["## Step 1 — pairs", t.to_string(index=False), ""]
+        sections.append(("Step 1 — candidate pairs", table_to_html(t, index=False)))
     if s2:
-        t = pd.DataFrame(s2["tabella"])
-        md += ["## Passo 2 — backtest delle coppie (finestra di selezione)", t.to_string(index=False),
-               f"Scelta: {s2['scelta']['engine']}/{s2['scelta']['safe']}" if s2["scelta"] else
-               "Nessuna coppia supera la preselezione.", ""]
-        sezioni.append(("Passo 2 — coppie", table_to_html(t[[c for c in COLONNE if c in t]],
-                                                          {c: _fmt for c in COLONNE}, indice=False)))
+        t = pd.DataFrame(s2["table"])
+        md += ["## Step 2 — backtest of the pairs (selection window)", t.to_string(index=False),
+               f"Choice: {s2['choice']['engine']}/{s2['choice']['safe']}" if s2["choice"] else
+               "No pair passes the preselection.", ""]
+        sections.append(("Step 2 — pairs", table_to_html(t[[c for c in COLUMNS if c in t]],
+                                                         {c: _fmt for c in COLUMNS}, index=False)))
     if s3:
-        t = pd.DataFrame(s3["tabella"])
-        md += [f"## Passo 3 — vicini: {s3['esito']}", t.to_string(index=False), ""]
-        sezioni.append((f"Passo 3 — vicini: {s3['esito']}", table_to_html(
-            t[[c for c in COLONNE + ["vicino_ok"] if c in t]], {c: _fmt for c in COLONNE}, indice=False)))
+        t = pd.DataFrame(s3["table"])
+        md += [f"## Step 3 — neighbors: {s3['outcome']}", t.to_string(index=False), ""]
+        sections.append((f"Step 3 — neighbors: {s3['outcome']}", table_to_html(
+            t[[c for c in COLUMNS + ["neighbor_ok"] if c in t]], {c: _fmt for c in COLUMNS}, index=False)))
     if s5:
-        md += [f"## Passo 5 — finestra bloccata: {s5['esito']}", s5["motivo"], json.dumps(s5["core"]),
-               json.dumps(s5["riferimento"]), ""]
-        sezioni.append((f"Passo 5 — finestra bloccata: {s5['esito']}", table_to_html(pd.DataFrame(
-            [{"chi": "core", **s5["core"]}, {"chi": "riferimento", **s5["riferimento"]}]), indice=False)))
-    md += [f"Tentativi registrati per il core: {tentativi}. Letture della finestra bloccata (colpi d'occhio): {colpi}.",
-           "Più tentativi si fanno, più è facile trovare per caso un risultato che sembra buono."]
-    sezioni.append(("Tentativi e colpi d'occhio", box_avvertenza(md[-2] + " " + md[-1])))
-    cartella = RADICE / "reports"
-    (cartella / "core_search.md").write_text("\n".join(md) + "\n", encoding="utf-8")
-    (cartella / "core_search.html").write_text(build_page("Ricerca del core", sezioni), encoding="utf-8")
+        md += [f"## Step 5 — lock window: {s5['outcome']}", s5["reason"], json.dumps(s5["core"]),
+               json.dumps(s5["benchmark"]), ""]
+        sections.append((f"Step 5 — lock window: {s5['outcome']}", table_to_html(pd.DataFrame(
+            [{"who": "core", **s5["core"]}, {"who": "benchmark", **s5["benchmark"]}]), index=False)))
+    md += [f"Trials recorded for the core: {trials}. Reads of the lock window («one look» reads): {looks}.",
+           "The more trials you run, the easier it is to find by chance a result that looks good."]
+    sections.append(("Trials and «one look» reads", warning_box(md[-2] + " " + md[-1])))
+    folder = ROOT / "reports"
+    folder.mkdir(exist_ok=True)
+    (folder / "core_search.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    (folder / "core_search.html").write_text(build_page("Core search", sections), encoding="utf-8")
 
 
-def _dati(cfg, coppie: pd.DataFrame) -> dict:
-    tickers = sorted(set(coppie["engine"]) | set(coppie["safe"]))
+def _data(cfg, pairs: pd.DataFrame) -> dict:
+    tickers = sorted(set(pairs["engine"]) | set(pairs["safe"]))
     return {t: load_selection(t, cfg) for t in tickers}
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Ricerca del core (prompt 13.1)")
+    parser = argparse.ArgumentParser(description="Core search (prompt 13.1)")
     parser.add_argument("--step", required=True, choices=["1", "2", "3", "4", "5"])
-    parser.add_argument("--approvato", action="store_true",
-                        help="conferma esplicita del tuo «va bene» (obbligatoria per i passi 2 e 5)")
+    parser.add_argument("--approved", action="store_true",
+                        help="explicit confirmation of your «go ahead» (required for steps 2 and 5)")
     args = parser.parse_args()
     try:
-        cfg = load_config(RADICE)
+        cfg = load_config(ROOT)
         validate_config(cfg)
         if args.step == "1":
-            coppie = cs.candidate_pairs(cfg)
-            cs.save_state("passo1", {"coppie": coppie.to_dict(orient="records")})
-            print(coppie.to_string(index=False))
-            n = int(coppie["inclusa"].sum())
-            print(f"\nCoppie incluse: {n} su {len(coppie)} → il passo 2 comporta {n} tentativi (uno per coppia).")
-            print("FERMATI QUI: il passo 2 si esegue solo dopo il tuo «va bene» (--step 2 --approvato).")
+            pairs = cs.candidate_pairs(cfg)
+            cs.save_state("step1", {"pairs": pairs.to_dict(orient="records")})
+            print(pairs.to_string(index=False))
+            n = int(pairs["included"].sum())
+            print(f"\nPairs included: {n} of {len(pairs)} → step 2 involves {n} trials (one per pair).")
+            print("STOP HERE: step 2 runs only after your «go ahead» (--step 2 --approved).")
         elif args.step == "2":
-            if not args.approvato:
-                print("Il passo 2 richiede il tuo «va bene» sulle coppie: rilancia con --approvato.")
+            if not args.approved:
+                print("Step 2 requires your «go ahead» on the pairs: run again with --approved.")
                 return 1
-            coppie = pd.DataFrame(cs.load_state("passo1")["coppie"])
-            out = cs.search_pairs(coppie, cfg, _dati(cfg, coppie[coppie["inclusa"]]))
-            cs.save_state("passo2", {"tabella": out["tabella"].to_dict(orient="records"), "scelta": out["scelta"]})
+            pairs = pd.DataFrame(cs.load_state("step1")["pairs"])
+            out = cs.search_pairs(pairs, cfg, _data(cfg, pairs[pairs["included"]]))
+            cs.save_state("step2", {"table": out["table"].to_dict(orient="records"), "choice": out["choice"]})
             with pd.option_context("display.width", 220, "display.max_colwidth", 60):
-                print(out["tabella"][[c for c in COLONNE if c in out["tabella"]]].to_string(index=False))
-            print("\nScelta: " + (f"{out['scelta']['engine']}/{out['scelta']['safe']}" if out["scelta"] else
-                                  "nessuna coppia supera la preselezione: il core non è ammesso."))
+                print(out["table"][[c for c in COLUMNS if c in out["table"]]].to_string(index=False))
+            print("\nChoice: " + (f"{out['choice']['engine']}/{out['choice']['safe']}" if out["choice"] else
+                                  "no pair passes the preselection: the core is not admitted."))
         elif args.step == "3":
-            scelta = cs.load_state("passo2")["scelta"]
-            if not scelta:
-                print("Nessuna coppia scelta al passo 2: il passo 3 non si esegue.")
+            choice = cs.load_state("step2")["choice"]
+            if not choice:
+                print("No pair chosen at step 2: step 3 does not run.")
                 return 0
-            out = cs.core_neighbors(scelta, cfg, _dati(cfg, pd.DataFrame([scelta])))
-            cs.save_state("passo3", {"tabella": out["tabella"].to_dict(orient="records"), "esito": out["esito"],
-                                     "scelta": scelta})
+            out = cs.core_neighbors(choice, cfg, _data(cfg, pd.DataFrame([choice])))
+            cs.save_state("step3", {"table": out["table"].to_dict(orient="records"), "outcome": out["outcome"],
+                                    "choice": choice})
             with pd.option_context("display.width", 220):
-                print(out["tabella"][[c for c in COLONNE + ["vicino_ok"] if c in out["tabella"]]].to_string(index=False))
-            print(f"\nESITO vicini: {out['esito']}" + ("" if out["esito"] == "collina" else
-                                                       " → il core NON è ammesso: fermati, senza cercare altri parametri."))
+                print(out["table"][[c for c in COLUMNS + ["neighbor_ok"] if c in out["table"]]].to_string(index=False))
+            print(f"\nNeighbor OUTCOME: {out['outcome']}" + ("" if out["outcome"] == "hill" else
+                                                           " → the core is NOT admitted: stop, without looking for "
+                                                           "other parameters."))
         elif args.step == "4":
-            s3 = cs.load_state("passo3")
-            if s3["esito"] != "collina":
-                print("Il core è «picco» al passo 3: non è ammesso e il criterio non si scrive.")
+            s3 = cs.load_state("step3")
+            if s3["outcome"] != "hill":
+                print("The core is a «peak» at step 3: it is not admitted and the criterion is not written.")
                 return 0
-            percorso = cs.write_criterion(s3["scelta"], cfg)
-            print(percorso.read_text(encoding="utf-8"))
-            print("FERMATI QUI: la finestra bloccata si legge solo dopo il tuo «va bene» (--step 5 --approvato).")
+            path = cs.write_criterion(s3["choice"], cfg)
+            print(path.read_text(encoding="utf-8"))
+            print("STOP HERE: the lock window is read only after your «go ahead» (--step 5 --approved).")
         else:
-            if not args.approvato:
-                print("Il passo 5 legge la finestra bloccata UNA volta e richiede il tuo «va bene» sul criterio: "
-                      "rilancia con --approvato.")
+            if not args.approved:
+                print("Step 5 reads the lock window ONCE and requires your «go ahead» on the criterion: "
+                      "run again with --approved.")
                 return 1
-            scelta = cs.load_state("passo3")["scelta"]
-            out = cs.read_lock_once(scelta, cfg)
-            stato = cs.apply_outcome(out["esito"], scelta)
-            cs.save_state("passo5", {**out, "scelta": scelta, "stato": stato})
-            riga = (f"| {datetime.now().isoformat(timespec='seconds')} | core {cs.params_fingerprint(scelta)} | "
-                    f"{out['esito']} | G6 | {out['motivo']} | {trials_for(cfg, 'core')} |\n")
-            with (RADICE / "docs" / "validazione.md").open("a", encoding="utf-8") as f:
-                f.write(riga)
-            etichetta = "VALIDATA" if out["esito"] == "superato" else "NON VALIDATA"
-            with (RADICE / "docs" / "ipotesi.md").open("a", encoding="utf-8") as f:
-                f.write(f"\n- Core {cs.params_fingerprint(scelta)}: {etichetta} il {datetime.now():%Y-%m-%d} "
-                        f"({out['esito']}: {out['motivo']}).\n")
-            print(f"ESITO finestra bloccata: {out['esito']} — {out['motivo']}")
-            print(f"config/strategies.yaml: core.state = {stato}")
-        scrivi_rapporto(cfg)
-        print(f"\nTentativi registrati per il core: {trials_for(cfg, 'core')}   "
-              f"letture della finestra bloccata: {lock_summary(cfg)['letture']}")
-        print("Aggiornati reports/core_search.md e .html.")
-    except BacktesterNonCollaudato as exc:
-        print(f"ERRORE: {exc}")
+            choice = cs.load_state("step3")["choice"]
+            out = cs.read_lock_once(choice, cfg)
+            state = cs.apply_outcome(out["outcome"], choice)
+            cs.save_state("step5", {**out, "choice": choice, "state": state})
+            row = (f"| {datetime.now().isoformat(timespec='seconds')} | core {cs.params_fingerprint(choice)} | "
+                   f"{out['outcome']} | G6 | {out['reason']} | {trials_for(cfg, 'core')} |\n")
+            with (ROOT / "docs" / "validation.md").open("a", encoding="utf-8") as f:
+                f.write(row)
+            label = "VALIDATED" if out["outcome"] == "passed" else "NOT VALIDATED"
+            with (ROOT / "docs" / "hypotheses.md").open("a", encoding="utf-8") as f:
+                f.write(f"\n- Core {cs.params_fingerprint(choice)}: {label} on {datetime.now():%Y-%m-%d} "
+                        f"({out['outcome']}: {out['reason']}).\n")
+            print(f"Lock window OUTCOME: {out['outcome']} — {out['reason']}")
+            print(f"config/strategies.yaml: core.state = {state}")
+        write_report(cfg)
+        print(f"\nTrials recorded for the core: {trials_for(cfg, 'core')}   "
+              f"reads of the lock window: {lock_summary(cfg)['reads']}")
+        print("Updated reports/core_search.md and .html.")
+    except BacktesterNotValidated as exc:
+        print(f"ERROR: {exc}")
         return 1
     except (ConfigError, FileNotFoundError, DataIntegrityError, KeyError, ValueError, LockLedgerError,
             LockNotEnabledError) as exc:
-        print(f"ERRORE: {exc}")
+        print(f"ERROR: {exc}")
         return 1
     return 0
 

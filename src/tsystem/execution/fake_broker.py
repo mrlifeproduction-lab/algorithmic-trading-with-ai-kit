@@ -1,12 +1,12 @@
-"""Broker simulato IN MEMORIA, per i test e le prove a vuoto (prompt 14.1).
+"""IN-MEMORY simulated broker, for tests and dry runs (prompt 14.1).
 
-Implementa la stessa interfaccia ``Broker`` senza rete e senza denaro, nemmeno simulato presso
-un broker vero. Gli ordini si eseguono solo quando il test lo chiede:
-- ``set_open_prices({ticker: prezzo})`` esegue gli ordini «open» all'apertura;
-- ``set_day_range(ticker, minimo, massimo, apertura)`` esegue gli ordini «stop» colpiti.
+It implements the same ``Broker`` interface without network and without money, not even simulated at
+a real broker. Orders are filled only when the test asks for it:
+- ``set_open_prices({ticker: price})`` fills the «open» orders at the open;
+- ``set_day_range(ticker, low, high, open_price)`` fills the «stop» orders that are hit.
 
-Si possono simulare: rifiuto, esecuzione parziale, rete non disponibile (anche a metà invio),
-chiavi errate e giorni festivi. Ogni chiamata è registrata in ``chiamate`` per i test.
+It can simulate: rejection, partial fill, network unavailable (even mid-submission),
+wrong keys and holidays. Every call is recorded in ``calls`` for the tests.
 """
 from __future__ import annotations
 
@@ -27,155 +27,155 @@ from tsystem.execution.broker_base import (
 
 
 class FakeBroker(Broker):
-    """Broker finto in memoria. Tutti gli importi sono in valuta del conto."""
+    """Fake in-memory broker. All amounts are in the account currency."""
 
-    def __init__(self, capitale: float = 100_000.0, festivi: set[date] | None = None) -> None:
-        self.cash = float(capitale)
-        self.last_equity = float(capitale)
-        self.posizioni: dict[str, tuple[int, float]] = {}   # ticker -> (azioni, prezzo medio)
-        self.ultimi_prezzi: dict[str, float] = {}
-        self.ordini: dict[str, dict] = {}                     # id del broker -> ordine
-        self.festivi: set[date] = set(festivi or set())
-        self.orologio: MarketClock | None = None
-        self.chiamate: list[str] = []
-        # Interruttori di simulazione
-        self.rete_assente = False          # ogni chiamata solleva BrokerUnavailable
-        self.rete_cade_dopo_invio = False  # l'ordine arriva, poi la rete cade (esito incerto)
-        self.chiavi_errate = False         # ogni chiamata solleva BrokerAuthError
-        self.rifiuta_prossimo: str | None = None   # motivo del prossimo rifiuto
-        self.frazione_parziale: dict[str, float] = {}  # ticker -> frazione eseguita (0..1)
-        self._contatore = 0
+    def __init__(self, capital: float = 100_000.0, holidays: set[date] | None = None) -> None:
+        self.cash = float(capital)
+        self.last_equity = float(capital)
+        self.positions: dict[str, tuple[int, float]] = {}   # ticker -> (shares, average price)
+        self.last_prices: dict[str, float] = {}
+        self.orders: dict[str, dict] = {}                    # broker id -> order
+        self.holidays: set[date] = set(holidays or set())
+        self.clock: MarketClock | None = None
+        self.calls: list[str] = []
+        # Simulation switches
+        self.network_down = False                # every call raises BrokerUnavailable
+        self.network_drops_after_submit = False  # the order arrives, then the network drops (uncertain outcome)
+        self.bad_keys = False                    # every call raises BrokerAuthError
+        self.reject_next: str | None = None      # reason of the next rejection
+        self.partial_fraction: dict[str, float] = {}  # ticker -> fraction filled (0..1)
+        self._counter = 0
 
-    # ------------------------------------------------------------------ simulazione
-    def _ingresso(self, nome: str) -> None:
-        self.chiamate.append(nome)
-        if self.chiavi_errate:
-            raise BrokerAuthError("chiavi non valide (simulato)")
-        if self.rete_assente:
-            raise BrokerUnavailable("rete non disponibile (simulato)")
+    # ------------------------------------------------------------------ simulation
+    def _enter(self, name: str) -> None:
+        self.calls.append(name)
+        if self.bad_keys:
+            raise BrokerAuthError("invalid keys (simulated)")
+        if self.network_down:
+            raise BrokerUnavailable("network not available (simulated)")
 
-    def _stato(self, ordine: dict) -> OrderStatus:
+    def _status(self, order: dict) -> OrderStatus:
         return OrderStatus(
-            broker_order_id=ordine["id"], client_order_id=ordine["client_order_id"],
-            status=ordine["status"], qty_requested=ordine["qty"], qty_filled=ordine["filled"],
-            avg_fill_price=ordine["prezzo"], reason=ordine["motivo"], ticker=ordine["ticker"],
-            side=ordine["side"], order_type=ordine["order_type"], stop_price=ordine["stop_price"],
-            created_at=ordine["creato"],
+            broker_order_id=order["id"], client_order_id=order["client_order_id"],
+            status=order["status"], qty_requested=order["qty"], qty_filled=order["filled"],
+            avg_fill_price=order["price"], reason=order["reason"], ticker=order["ticker"],
+            side=order["side"], order_type=order["order_type"], stop_price=order["stop_price"],
+            created_at=order["created"],
         )
 
-    def _esegui(self, ordine: dict, prezzo: float) -> None:
-        """Esegue (tutto o in parte) un ordine al prezzo indicato e aggiorna conto e posizioni."""
-        frazione = self.frazione_parziale.pop(ordine["ticker"], 1.0)
-        quantita = math.floor(ordine["qty"] * frazione)
-        ticker = ordine["ticker"]
-        azioni, medio = self.posizioni.get(ticker, (0, 0.0))
-        if ordine["side"] == "sell" and quantita > azioni:
-            ordine.update(status="rifiutato", motivo="azioni insufficienti (simulato)")
+    def _fill(self, order: dict, price: float) -> None:
+        """Fills (all or part of) an order at the given price and updates account and positions."""
+        fraction = self.partial_fraction.pop(order["ticker"], 1.0)
+        quantity = math.floor(order["qty"] * fraction)
+        ticker = order["ticker"]
+        shares, avg = self.positions.get(ticker, (0, 0.0))
+        if order["side"] == "sell" and quantity > shares:
+            order.update(status="rejected", reason="insufficient shares (simulated)")
             return
-        if ordine["side"] == "buy":
-            nuove = azioni + quantita
-            medio = (azioni * medio + quantita * prezzo) / nuove if nuove else 0.0
-            self.cash -= quantita * prezzo
-            azioni = nuove
+        if order["side"] == "buy":
+            total = shares + quantity
+            avg = (shares * avg + quantity * price) / total if total else 0.0
+            self.cash -= quantity * price
+            shares = total
         else:
-            self.cash += quantita * prezzo
-            azioni -= quantita
-        if azioni:
-            self.posizioni[ticker] = (azioni, medio)
+            self.cash += quantity * price
+            shares -= quantity
+        if shares:
+            self.positions[ticker] = (shares, avg)
         else:
-            self.posizioni.pop(ticker, None)
-        self.ultimi_prezzi[ticker] = prezzo
-        ordine["filled"] = quantita
-        ordine["prezzo"] = prezzo if quantita else None
-        ordine["status"] = "eseguito" if quantita == ordine["qty"] else "parzialmente_eseguito"
+            self.positions.pop(ticker, None)
+        self.last_prices[ticker] = price
+        order["filled"] = quantity
+        order["price"] = price if quantity else None
+        order["status"] = "filled" if quantity == order["qty"] else "partially_filled"
 
-    def set_open_prices(self, prezzi: dict[str, float]) -> None:
-        """Esegue all'apertura gli ordini «open» vivi dei ticker indicati (prima le vendite)."""
-        vivi = [o for o in self.ordini.values() if o["order_type"] == "open"
-                and o["status"] in ("nuovo", "accettato") and o["ticker"] in prezzi]
-        for ordine in sorted(vivi, key=lambda o: o["side"] != "sell"):
-            self._esegui(ordine, float(prezzi[ordine["ticker"]]))
-        self.ultimi_prezzi.update({t: float(p) for t, p in prezzi.items()})
+    def set_open_prices(self, prices: dict[str, float]) -> None:
+        """Fills at the open the live «open» orders of the given tickers (sales first)."""
+        live = [o for o in self.orders.values() if o["order_type"] == "open"
+                and o["status"] in ("new", "accepted") and o["ticker"] in prices]
+        for order in sorted(live, key=lambda o: o["side"] != "sell"):
+            self._fill(order, float(prices[order["ticker"]]))
+        self.last_prices.update({t: float(p) for t, p in prices.items()})
 
-    def set_day_range(self, ticker: str, minimo: float, massimo: float, apertura: float) -> None:
-        """Esegue gli ordini «stop» colpiti nella seduta: al prezzo di apertura se c'è un salto."""
-        for ordine in list(self.ordini.values()):
-            if ordine["order_type"] != "stop" or ordine["ticker"] != ticker or ordine["status"] not in (
-                    "nuovo", "accettato"):
+    def set_day_range(self, ticker: str, low: float, high: float, open_price: float) -> None:
+        """Fills the «stop» orders hit during the session: at the open price if there is a gap."""
+        for order in list(self.orders.values()):
+            if order["order_type"] != "stop" or order["ticker"] != ticker or order["status"] not in (
+                    "new", "accepted"):
                 continue
-            stop = ordine["stop_price"]
-            if ordine["side"] == "sell":
-                if apertura <= stop:
-                    self._esegui(ordine, apertura)
-                elif minimo <= stop:
-                    self._esegui(ordine, stop)
+            stop = order["stop_price"]
+            if order["side"] == "sell":
+                if open_price <= stop:
+                    self._fill(order, open_price)
+                elif low <= stop:
+                    self._fill(order, stop)
             else:
-                if apertura >= stop:
-                    self._esegui(ordine, apertura)
-                elif massimo >= stop:
-                    self._esegui(ordine, stop)
+                if open_price >= stop:
+                    self._fill(order, open_price)
+                elif high >= stop:
+                    self._fill(order, stop)
 
-    def chiudi_seduta(self) -> None:
-        """Fissa l'equity di fine seduta come «equity della chiusura precedente»."""
+    def close_session(self) -> None:
+        """Sets the end-of-session equity as the «equity at the previous close»."""
         self.last_equity = self.get_account().equity
 
-    # ------------------------------------------------------------------ le otto operazioni
+    # ------------------------------------------------------------------ the eight operations
     def get_account(self) -> AccountInfo:
-        self._ingresso("get_account")
-        valore = sum(q * self.ultimi_prezzi.get(t, m) for t, (q, m) in self.posizioni.items())
-        return AccountInfo(equity=self.cash + valore, cash=self.cash, last_equity=self.last_equity)
+        self._enter("get_account")
+        value = sum(q * self.last_prices.get(t, m) for t, (q, m) in self.positions.items())
+        return AccountInfo(equity=self.cash + value, cash=self.cash, last_equity=self.last_equity)
 
     def get_positions(self) -> list[Position]:
-        self._ingresso("get_positions")
-        return [Position(ticker=t, qty=q, avg_price=m) for t, (q, m) in sorted(self.posizioni.items())]
+        self._enter("get_positions")
+        return [Position(ticker=t, qty=q, avg_price=m) for t, (q, m) in sorted(self.positions.items())]
 
     def get_open_orders(self) -> list[OrderStatus]:
-        self._ingresso("get_open_orders")
-        return [self._stato(o) for o in self.ordini.values() if o["status"] in ("nuovo", "accettato")]
+        self._enter("get_open_orders")
+        return [self._status(o) for o in self.orders.values() if o["status"] in ("new", "accepted")]
 
     def submit_order(self, request: OrderRequest) -> OrderStatus:
-        self._ingresso("submit_order")
-        if any(o["client_order_id"] == request.client_order_id for o in self.ordini.values()):
-            raise BrokerRejected(f"duplicato: client_order_id «{request.client_order_id}» già usato")
-        if self.rifiuta_prossimo is not None:
-            motivo, self.rifiuta_prossimo = self.rifiuta_prossimo, None
-            raise BrokerRejected(motivo)
-        self._contatore += 1
-        ordine = {
-            "id": f"finto-{self._contatore:06d}", "client_order_id": request.client_order_id,
+        self._enter("submit_order")
+        if any(o["client_order_id"] == request.client_order_id for o in self.orders.values()):
+            raise BrokerRejected(f"duplicate: client_order_id «{request.client_order_id}» already used")
+        if self.reject_next is not None:
+            reason, self.reject_next = self.reject_next, None
+            raise BrokerRejected(reason)
+        self._counter += 1
+        order = {
+            "id": f"fake-{self._counter:06d}", "client_order_id": request.client_order_id,
             "ticker": request.ticker, "side": request.side, "qty": request.qty,
-            "order_type": request.order_type, "stop_price": request.stop_price, "status": "accettato",
-            "filled": 0, "prezzo": None, "motivo": None, "creato": datetime.now(timezone.utc),
+            "order_type": request.order_type, "stop_price": request.stop_price, "status": "accepted",
+            "filled": 0, "price": None, "reason": None, "created": datetime.now(timezone.utc),
         }
-        self.ordini[ordine["id"]] = ordine
-        if self.rete_cade_dopo_invio:
-            raise BrokerUnavailable("connessione caduta dopo l'invio (simulato)", esito_incerto=True)
-        return self._stato(ordine)
+        self.orders[order["id"]] = order
+        if self.network_drops_after_submit:
+            raise BrokerUnavailable("connection dropped after the submission (simulated)", uncertain_outcome=True)
+        return self._status(order)
 
     def cancel_order(self, broker_order_id: str) -> None:
-        self._ingresso("cancel_order")
-        ordine = self.ordini.get(broker_order_id)
-        if ordine is None:
-            raise BrokerRejected("annullamento impossibile: ordine non trovato")
-        if ordine["status"] not in ("nuovo", "accettato"):
-            raise BrokerRejected(f"ordine non annullabile: stato «{ordine['status']}»")
-        ordine["status"] = "annullato"
+        self._enter("cancel_order")
+        order = self.orders.get(broker_order_id)
+        if order is None:
+            raise BrokerRejected("cancellation impossible: order not found")
+        if order["status"] not in ("new", "accepted"):
+            raise BrokerRejected(f"order cannot be canceled: state «{order['status']}»")
+        order["status"] = "canceled"
 
     def get_order_by_client_id(self, client_order_id: str) -> OrderStatus | None:
-        self._ingresso("get_order_by_client_id")
-        for ordine in self.ordini.values():
-            if ordine["client_order_id"] == client_order_id:
-                return self._stato(ordine)
+        self._enter("get_order_by_client_id")
+        for order in self.orders.values():
+            if order["client_order_id"] == client_order_id:
+                return self._status(order)
         return None
 
     def get_clock(self) -> MarketClock:
-        self._ingresso("get_clock")
-        if self.orologio is not None:
-            return self.orologio
-        adesso = datetime.now(timezone.utc)
-        return MarketClock(is_open=False, next_open=adesso + timedelta(hours=12),
-                           next_close=adesso + timedelta(hours=18), timestamp=adesso)
+        self._enter("get_clock")
+        if self.clock is not None:
+            return self.clock
+        now = datetime.now(timezone.utc)
+        return MarketClock(is_open=False, next_open=now + timedelta(hours=12),
+                           next_close=now + timedelta(hours=18), timestamp=now)
 
-    def is_trading_day(self, giorno: date) -> bool:
-        self._ingresso("is_trading_day")
-        return giorno.weekday() < 5 and giorno not in self.festivi
+    def is_trading_day(self, day: date) -> bool:
+        self._enter("is_trading_day")
+        return day.weekday() < 5 and day not in self.holidays

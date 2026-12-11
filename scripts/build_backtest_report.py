@@ -1,8 +1,8 @@
-"""Crea reports/backtest_report.html (prompt 11.2).
+"""Creates reports/backtest_report.html (prompt 11.2).
 
-Uso:  python scripts/build_backtest_report.py [--esempio]
-Esegue il backtest dei componenti attivi (o di quelli di esempio con --esempio). Se non ci sono
-componenti, crea il report su un caso SINTETICO dichiarato tale, solo per controllare la pagina.
+Usage:  python scripts/build_backtest_report.py [--example]
+It runs the backtest of the active components (or of the example ones with --example). If there are
+no components, it builds the report on a SYNTHETIC case declared as such, only to check the page.
 """
 from __future__ import annotations
 
@@ -13,11 +13,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-RADICE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(RADICE / "src"))
-sys.path.insert(0, str(RADICE / "scripts"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
 
-from run_backtest import esegui  # noqa: E402
+from run_backtest import run_components  # noqa: E402
 from tsystem.backtest.backtest_report import build_backtest_report  # noqa: E402
 from tsystem.backtest.engine import Component, run_backtest  # noqa: E402
 from tsystem.config.config import ConfigError, load_config, validate_config  # noqa: E402
@@ -25,46 +25,46 @@ from tsystem.data.store import DataIntegrityError  # noqa: E402
 from tsystem.strategies.registry import RegistryError  # noqa: E402
 
 
-def _caso_sintetico(cfg: dict):
-    """Prezzi inventati (passeggiata casuale, seme fisso) e un segnale alternato: SOLO per la pagina."""
+def _synthetic_case(cfg: dict):
+    """Invented prices (random walk, fixed seed) and an alternating signal: ONLY for the page."""
     rng = np.random.default_rng(42)
-    date = pd.bdate_range("2021-01-04", periods=504)
-    chiusura = 100 * np.cumprod(1 + rng.normal(0.0003, 0.01, len(date)))
-    apertura = np.r_[100, chiusura[:-1]]
-    prezzi = pd.DataFrame({"open": apertura, "high": np.maximum(apertura, chiusura) * 1.005,
-                           "low": np.minimum(apertura, chiusura) * 0.995, "close": chiusura}, index=date)
-    pesi = pd.DataFrame({"SINT": ((np.arange(len(date)) // 10) % 2) * 0.5}, index=date)
-    return run_backtest([Component("sintetico", pesi, 5)], {"SINT": prezzi}, cfg)
+    dates = pd.bdate_range("2021-01-04", periods=504)
+    close = 100 * np.cumprod(1 + rng.normal(0.0003, 0.01, len(dates)))
+    open_ = np.r_[100, close[:-1]]
+    prices = pd.DataFrame({"open": open_, "high": np.maximum(open_, close) * 1.005,
+                           "low": np.minimum(open_, close) * 0.995, "close": close}, index=dates)
+    weights = pd.DataFrame({"SYNT": ((np.arange(len(dates)) // 10) % 2) * 0.5}, index=dates)
+    return run_backtest([Component("synthetic", weights, 5)], {"SYNT": prices}, cfg)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Report HTML del backtest")
-    parser.add_argument("--esempio", action="store_true", help="usa core e satellite di esempio")
+    parser = argparse.ArgumentParser(description="HTML report of the backtest")
+    parser.add_argument("--example", action="store_true", help="uses the example core and sleeve")
     args = parser.parse_args()
     try:
-        cfg = load_config(RADICE)
+        cfg = load_config(ROOT)
         validate_config(cfg)
-        esito = esegui(cfg, args.esempio)
+        outcome = run_components(cfg, args.example)
     except (ConfigError, RegistryError, FileNotFoundError, DataIntegrityError, KeyError, ValueError) as exc:
-        print(f"ERRORE: {exc}")
+        print(f"ERROR: {exc}")
         return 1
-    if esito is None:
-        risultato = _caso_sintetico(cfg)
-        nota = "ATTENZIONE: CASO SINTETICO con prezzi inventati, solo per controllare la pagina."
-        print("Nessun componente attivo: report creato su un caso SINTETICO dichiarato tale.")
+    if outcome is None:
+        result = _synthetic_case(cfg)
+        note = "WARNING: SYNTHETIC CASE with invented prices, only to check the page."
+        print("No active component: report built on a SYNTHETIC case declared as such.")
     else:
-        risultato = esito[0]
-        nota = "MODALITÀ ESEMPIO: componenti di esempio del libro." if args.esempio else ""
+        result = outcome[0]
+        note = "EXAMPLE MODE: the book's example components." if args.example else ""
     try:
-        from tsystem.backtest.collaudo import backtester_validated
-        collaudato = backtester_validated()
+        from tsystem.backtest.acceptance import backtester_validated
+        validated = backtester_validated()
     except ImportError:
-        collaudato = False
-    pagina = build_backtest_report(risultato, cfg, nota, collaudato)
-    destinazione = RADICE / "reports" / "backtest_report.html"
-    destinazione.parent.mkdir(exist_ok=True)
-    destinazione.write_text(pagina, encoding="utf-8")
-    print(f"Report salvato in {destinazione.relative_to(RADICE)} ({destinazione.stat().st_size // 1024} KB).")
+        validated = False
+    page = build_backtest_report(result, cfg, note, validated)
+    target = ROOT / "reports" / "backtest_report.html"
+    target.parent.mkdir(exist_ok=True)
+    target.write_text(page, encoding="utf-8")
+    print(f"Report saved in {target.relative_to(ROOT)} ({target.stat().st_size // 1024} KB).")
     return 0
 
 

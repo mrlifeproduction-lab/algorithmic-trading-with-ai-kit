@@ -1,103 +1,98 @@
-"""Costruisce la griglia strategia–asset (prompt 8.2).
+"""Builds the strategy–asset grid (prompt 8.2).
 
-Uso:  python scripts/build_pairing.py [--esempio]
-Salva reports/pairing.csv e docs/abbinamenti.md e aggiunge a docs/experiments.csv una riga
-per ogni abbinamento da testare. NON modifica config/strategies.yaml: i ticker si scrivono
-nelle schede solo dopo la tua conferma.
---esempio usa i due satelliti di esempio del libro e mostra soltanto la tabella, senza
-scrivere nulla in docs/.
+Usage:  python scripts/build_pairing.py [--example]
+Saves reports/pairing.csv and docs/pairing.md and adds to docs/experiments.csv one row
+for each pairing to test. It does NOT change config/strategies.yaml: the tickers are written
+into the cards only after your confirmation.
+--example uses the book's two example sleeves and only shows the table, without
+writing anything in docs/.
 """
 from __future__ import annotations
 
 import argparse
 import copy
-import csv
 import sys
-from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 
-RADICE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(RADICE / "src"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
 
 from tsystem.analysis.pairing import build_pairing  # noqa: E402
 from tsystem.config.config import ConfigError, load_config, validate_config  # noqa: E402
+from tsystem.learning.experiment_log import log_experiment  # noqa: E402
 from tsystem.strategies.registry import RegistryError, load_strategies  # noqa: E402
 
-ESEMPI = [
-    {"id": "esempio_dip_buy", "type": "dip_buy", "tickers": [], "stop_pct": 5, "enabled": False,
-     "state": "candidata",
+EXAMPLES = [
+    {"id": "example_dip_buy", "type": "dip_buy", "tickers": [], "stop_pct": 5, "enabled": False,
+     "state": "candidate",
      "params": {"rsi_period": 2, "entry_below": 10, "exit_above": 70, "trend_sma": 200, "max_hold_days": 10}},
-    {"id": "esempio_breakout", "type": "breakout", "tickers": [], "stop_pct": 8, "enabled": False,
-     "state": "candidata", "params": {"breakout_lookback": 50, "exit_lookback": 20, "trend_sma": 200}},
+    {"id": "example_breakout", "type": "breakout", "tickers": [], "stop_pct": 8, "enabled": False,
+     "state": "candidate", "params": {"breakout_lookback": 50, "exit_lookback": 20, "trend_sma": 200}},
 ]
-DA_TESTARE = ("compatibile", "debole")
+TO_TEST = ("compatible", "weak")
 
 
-def scrivi_markdown(tabella: pd.DataFrame, percorso: Path) -> None:
-    righe = ["# Abbinamenti strategia–asset", "",
-             f"Creato il {datetime.now():%Y-%m-%d %H:%M}.", "",
-             "Regole usate: un satellite dip_buy è compatibile con gli asset che nello studio «rimbalzano dopo un "
-             "calo rapido», un breakout con quelli che «continuano dopo un nuovo massimo»; «dati insufficienti» è "
-             "sempre escluso; il benchmark non è candidato salvo indicazione; oltre il limite di tentativi restano i "
-             "rapporti più alti. **L'abbinamento non prova nulla**: restringe soltanto i tentativi.", "",
-             "| Strategia | Ticker | Compatibilità | Etichetta | Eventi | Rapporto | Motivo |",
+def write_markdown(table: pd.DataFrame, path: Path) -> None:
+    from datetime import datetime
+    lines = ["# Strategy–asset pairings", "",
+             f"Created on {datetime.now():%Y-%m-%d %H:%M}.", "",
+             "Rules used: a dip_buy sleeve is compatible with the assets that in the study «bounce after a "
+             "fast drop», a breakout with those that «continue after a new high»; «insufficient data» is "
+             "always excluded; the benchmark is not a candidate unless stated; beyond the trial limit the highest "
+             "ratios remain. **The pairing proves nothing**: it only narrows the trials.", "",
+             "| Strategy | Ticker | Compatibility | Label | Events | Ratio | Reason |",
              "|---|---|---|---|---|---|---|"]
-    for _, r in tabella.iterrows():
-        eventi = "—" if pd.isna(r["eventi"]) else str(int(r["eventi"]))
-        rapporto = "—" if pd.isna(r["rapporto"]) else f"{r['rapporto']:.2f}"
-        righe.append(f"| {r['strategia']} | {r['ticker']} | {r['compatibilita']} | {r['etichetta']} | "
-                     f"{eventi} | {rapporto} | {r['motivo']} |")
-    percorso.write_text("\n".join(righe) + "\n", encoding="utf-8")
+    for _, r in table.iterrows():
+        events = "—" if pd.isna(r["events"]) else str(int(r["events"]))
+        ratio = "—" if pd.isna(r["ratio"]) else f"{r['ratio']:.2f}"
+        lines.append(f"| {r['strategy']} | {r['ticker']} | {r['compatibility']} | {r['label']} | "
+                     f"{events} | {ratio} | {r['reason']} |")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def registra(tabella: pd.DataFrame, cfg: dict) -> int:
-    percorso = RADICE / "docs" / "experiments.csv"
-    with percorso.open(encoding="utf-8") as f:
-        prossimo = len(list(csv.reader(f)))
-    parametri = {s["id"]: s.get("params", {}) for s in cfg["strategies"].get("sleeves") or []}
-    nuove = tabella[tabella["compatibilita"].isin(DA_TESTARE)]
-    with percorso.open("a", encoding="utf-8", newline="") as f:
-        scrittore = csv.writer(f)
-        for i, (_, r) in enumerate(nuove.iterrows()):
-            p = "; ".join(f"{k}={v}" for k, v in parametri.get(r["strategia"], {}).items())
-            scrittore.writerow([prossimo + i, datetime.now().isoformat(timespec="seconds"),
-                                f"{r['strategia']}+{r['ticker']}", "nessuna", p, "", "da testare", r["compatibilita"]])
-    return len(nuove)
+def log_pairings(table: pd.DataFrame, cfg: dict) -> int:
+    params = {s["id"]: s.get("params", {}) for s in cfg["strategies"].get("sleeves") or []}
+    new = table[table["compatibility"].isin(TO_TEST)]
+    for _, r in new.iterrows():
+        p = "; ".join(f"{k}={v}" for k, v in params.get(r["strategy"], {}).items())
+        log_experiment(cfg, f"{r['strategy']}+{r['ticker']}", "none", p, "to test", r["compatibility"], root=ROOT)
+    return len(new)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Griglia strategia–asset")
-    parser.add_argument("--esempio", action="store_true", help="usa i satelliti di esempio, senza scrivere in docs/")
+    parser = argparse.ArgumentParser(description="Strategy–asset grid")
+    parser.add_argument("--example", action="store_true", help="uses the example sleeves, without writing in docs/")
     args = parser.parse_args()
     try:
-        cfg = load_config(RADICE)
+        cfg = load_config(ROOT)
         validate_config(cfg)
-        if args.esempio:
+        if args.example:
             cfg = copy.deepcopy(cfg)
-            cfg["strategies"] = {**(cfg["strategies"] or {}), "sleeves": ESEMPI}
+            cfg["strategies"] = {**(cfg["strategies"] or {}), "sleeves": EXAMPLES}
         load_strategies(cfg)
-        tabella = build_pairing(cfg, radice=RADICE)
+        table = build_pairing(cfg, root=ROOT)
     except (ConfigError, RegistryError, FileNotFoundError) as exc:
-        print(f"ERRORE: {exc}")
+        print(f"ERROR: {exc}")
         return 1
-    if tabella.empty:
-        print("Nessun satellite nel registro: scrivi prima una scheda con il prompt 8.1 (oppure usa --esempio).")
+    if table.empty:
+        print("No sleeve in the registry: write a card with prompt 8.1 first (or use --example).")
         return 0
     with pd.option_context("display.width", 180, "display.max_colwidth", 60):
-        print(tabella.drop(columns=["motivo"]).to_string(index=False))
-    if args.esempio:
-        print("\nModalità esempio: nulla è stato scritto in reports/ o docs/.")
+        print(table.drop(columns=["reason"]).to_string(index=False))
+    if args.example:
+        print("\nExample mode: nothing was written in reports/ or docs/.")
         return 0
-    tabella.to_csv(RADICE / "reports" / "pairing.csv", index=False)
-    scrivi_markdown(tabella, RADICE / "docs" / "abbinamenti.md")
-    n = registra(tabella, cfg)
-    print(f"\nSalvati reports/pairing.csv e docs/abbinamenti.md; {n} righe «da testare» in docs/experiments.csv.")
-    proposti = tabella[tabella["compatibilita"].isin(DA_TESTARE)].groupby("strategia")["ticker"].apply(list)
-    print("Ticker proposti per ogni satellite (da confermare prima di scriverli in strategies.yaml):")
-    for strategia, ticker in proposti.items():
-        print(f"  {strategia}: {', '.join(ticker)}")
+    (ROOT / "reports").mkdir(exist_ok=True)
+    table.to_csv(ROOT / "reports" / "pairing.csv", index=False)
+    write_markdown(table, ROOT / "docs" / "pairing.md")
+    n = log_pairings(table, cfg)
+    print(f"\nSaved reports/pairing.csv and docs/pairing.md; {n} rows «to test» in docs/experiments.csv.")
+    proposed = table[table["compatibility"].isin(TO_TEST)].groupby("strategy")["ticker"].apply(list)
+    print("Proposed tickers for each sleeve (to confirm before writing them in strategies.yaml):")
+    for strategy, tickers in proposed.items():
+        print(f"  {strategy}: {', '.join(tickers)}")
     return 0
 
 

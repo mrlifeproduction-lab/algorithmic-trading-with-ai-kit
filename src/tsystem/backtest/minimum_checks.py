@@ -1,20 +1,20 @@
-"""Le sette verifiche minime (prompt 12.2, cancello G1 dell'imbuto del 12.3).
+"""The seven minimum checks (prompt 12.2, gate G1 of the funnel of 12.3).
 
-Si applicano al backtest di UNA strategia sulla finestra di selezione, costi inclusi. Le soglie
-stanno in config/settings.yaml → validation (valori ESEMPIO decisi prima di vedere i risultati):
-la funzione non ne usa altre.
+They apply to the backtest of ONE strategy on the selection window, costs included. The thresholds
+are in config/settings.yaml → validation (EXAMPLE values decided before seeing the results):
+the function uses no others.
 
-  1) trade: numero di trade >= validation.min_trades (con pochi trade il risultato è rumore);
-  2) rendimento netto dei costi positivo;
-  3) profit factor > 1 (si guadagna più di quanto si perde);
-  4) rendimento/drawdown >= validation.min_return_over_drawdown;
-  5) drawdown massimo, in valore assoluto, <= validation.max_drawdown_pct;
-  6) concentrazione: miglior trade <= validation.max_best_trade_share_pct del profitto totale
-     E nessun anno di calendario con profitto netto >= 100% del profitto totale;
-  7) coerenza nel tempo: % di anni (con trade) chiusi in positivo >= validation.min_positive_years_pct.
+  1) trades: number of trades >= validation.min_trades (with few trades the result is noise);
+  2) return net of costs positive;
+  3) profit factor > 1 (more is earned than lost);
+  4) return/drawdown >= validation.min_return_over_drawdown;
+  5) maximum drawdown, in absolute value, <= validation.max_drawdown_pct;
+  6) concentration: best trade <= validation.max_best_trade_share_pct of the total profit
+     AND no calendar year with net profit >= 100% of the total profit;
+  7) consistency over time: % of years (with trades) closed positive >= validation.min_positive_years_pct.
 
-«Non calcolabile» vale come NON superata. Unica eccezione: profit factor senza perdite e con
-profitto positivo vale come maggiore di 1.
+«Not computable» counts as NOT passed. Only exception: a profit factor with no losses and with
+positive profit counts as greater than 1.
 """
 from __future__ import annotations
 
@@ -24,105 +24,105 @@ import pandas as pd
 
 from tsystem.backtest import metrics as m
 
-SUPERATA = "superata"
-NON_SUPERATA = "non superata"
-NON_CALCOLABILE = "non calcolabile"
+PASSED = "passed"
+FAILED = "failed"
+NOT_COMPUTABLE = "not computable"
 
 
-def _riga(nome: str, valore: Any, soglia: str, esito: str, nota: str = "") -> dict[str, Any]:
-    return {"verifica": nome, "valore": valore, "soglia": soglia, "esito": esito, "nota": nota}
+def _row(name: str, value: Any, threshold: str, outcome: str, note: str = "") -> dict[str, Any]:
+    return {"check": name, "value": value, "threshold": threshold, "outcome": outcome, "note": note}
 
 
-def _anni_con_trade(trades: pd.DataFrame) -> set[int]:
-    """Anni di calendario in cui almeno un trade era aperto (dall'entrata all'uscita)."""
-    anni: set[int] = set()
+def _years_with_trades(trades: pd.DataFrame) -> set[int]:
+    """Calendar years in which at least one trade was open (from entry to exit)."""
+    years: set[int] = set()
     for _, t in trades.iterrows():
-        anni.update(range(pd.Timestamp(t["data_entrata"]).year, pd.Timestamp(t["data_uscita"]).year + 1))
-    return anni
+        years.update(range(pd.Timestamp(t["entry_date"]).year, pd.Timestamp(t["exit_date"]).year + 1))
+    return years
 
 
 def minimum_checks(result: Any, cfg: dict[str, Any]) -> pd.DataFrame:
-    """Applica le sette verifiche a un BacktestResult. Colonne: verifica, valore, soglia, esito, nota.
+    """Applies the seven checks to a BacktestResult. Columns: check, value, threshold, outcome, note.
 
-    L'attributo attrs["tutte_superate"] dice se TUTTE e sette sono superate.
+    The attribute attrs["all_passed"] says whether ALL seven are passed.
     """
     v = cfg["settings"]["validation"]
     ppy = int(cfg["settings"]["metrics"]["periods_per_year"])
-    capitale = float(result.initial_capital)
+    capital = float(result.initial_capital)
     equity, trades = result.equity, result.trades
-    righe = []
+    rows = []
 
-    # 1) numero di trade
+    # 1) number of trades
     n = m.n_trades(trades)
-    righe.append(_riga("1 numero di trade", n, f">= {v['min_trades']}",
-                       SUPERATA if n >= v["min_trades"] else NON_SUPERATA))
+    rows.append(_row("1 number of trades", n, f">= {v['min_trades']}",
+                     PASSED if n >= v["min_trades"] else FAILED))
 
-    # 2) rendimento netto
-    rend = m.total_return(equity, capitale)
-    if not m.calcolabile(rend):
-        righe.append(_riga("2 rendimento netto (%)", str(rend), "> 0", NON_CALCOLABILE, rend.motivo))
+    # 2) net return
+    ret = m.total_return(equity, capital)
+    if not m.computable(ret):
+        rows.append(_row("2 net return (%)", str(ret), "> 0", NOT_COMPUTABLE, ret.reason))
     else:
-        righe.append(_riga("2 rendimento netto (%)", rend, "> 0", SUPERATA if rend > 0 else NON_SUPERATA))
-    profitto_totale = float(equity.iloc[-1]) - capitale
+        rows.append(_row("2 net return (%)", ret, "> 0", PASSED if ret > 0 else FAILED))
+    total_profit = float(equity.iloc[-1]) - capital
 
     # 3) profit factor
     pf = m.profit_factor(trades)
-    if m.calcolabile(pf):
-        righe.append(_riga("3 profit factor", pf, "> 1", SUPERATA if pf > 1 else NON_SUPERATA))
-    elif pf.motivo == "nessuna perdita" and float(trades["profitto_netto"].sum()) > 0:
-        righe.append(_riga("3 profit factor", str(pf), "> 1", SUPERATA,
-                           "nessuna perdita con profitto positivo: vale come maggiore di 1"))
+    if m.computable(pf):
+        rows.append(_row("3 profit factor", pf, "> 1", PASSED if pf > 1 else FAILED))
+    elif pf.reason == "no losses" and float(trades["net_profit"].sum()) > 0:
+        rows.append(_row("3 profit factor", str(pf), "> 1", PASSED,
+                         "no losses with positive profit: counts as greater than 1"))
     else:
-        righe.append(_riga("3 profit factor", str(pf), "> 1", NON_CALCOLABILE, pf.motivo))
+        rows.append(_row("3 profit factor", str(pf), "> 1", NOT_COMPUTABLE, pf.reason))
 
-    # 4) rendimento / drawdown
-    rdd = m.return_over_drawdown(equity, ppy, capitale)
-    soglia_rdd = f">= {v['min_return_over_drawdown']}"
-    if m.calcolabile(rdd):
-        righe.append(_riga("4 rendimento/drawdown", rdd, soglia_rdd,
-                           SUPERATA if rdd >= v["min_return_over_drawdown"] else NON_SUPERATA))
+    # 4) return / drawdown
+    rdd = m.return_over_drawdown(equity, ppy, capital)
+    rdd_threshold = f">= {v['min_return_over_drawdown']}"
+    if m.computable(rdd):
+        rows.append(_row("4 return/drawdown", rdd, rdd_threshold,
+                         PASSED if rdd >= v["min_return_over_drawdown"] else FAILED))
     else:
-        righe.append(_riga("4 rendimento/drawdown", str(rdd), soglia_rdd, NON_CALCOLABILE, rdd.motivo))
+        rows.append(_row("4 return/drawdown", str(rdd), rdd_threshold, NOT_COMPUTABLE, rdd.reason))
 
-    # 5) drawdown massimo
-    dd = abs(float(m.max_drawdown(equity)["valore"]))
-    righe.append(_riga("5 drawdown massimo (%)", -dd, f"|dd| <= {v['max_drawdown_pct']}",
-                       SUPERATA if dd <= v["max_drawdown_pct"] else NON_SUPERATA))
+    # 5) maximum drawdown
+    dd = abs(float(m.max_drawdown(equity)["value"]))
+    rows.append(_row("5 maximum drawdown (%)", -dd, f"|dd| <= {v['max_drawdown_pct']}",
+                     PASSED if dd <= v["max_drawdown_pct"] else FAILED))
 
-    # 6) concentrazione: miglior trade e anno dominante
-    quota = m.best_trade_share(trades)
-    soglia6 = f"miglior trade <= {v['max_best_trade_share_pct']}%; nessun anno >= 100% del profitto"
-    if not m.calcolabile(quota) or profitto_totale <= 0:
-        motivo = quota.motivo if not m.calcolabile(quota) else "profitto totale non positivo"
-        righe.append(_riga("6 concentrazione", str(quota), soglia6, NON_CALCOLABILE, motivo))
+    # 6) concentration: best trade and dominant year
+    share = m.best_trade_share(trades)
+    threshold6 = f"best trade <= {v['max_best_trade_share_pct']}%; no year >= 100% of the profit"
+    if not m.computable(share) or total_profit <= 0:
+        reason = share.reason if not m.computable(share) else "total profit not positive"
+        rows.append(_row("6 concentration", str(share), threshold6, NOT_COMPUTABLE, reason))
     else:
-        fine_anno = equity.groupby(equity.index.year).last()
-        profitti_anno = fine_anno.diff()
-        profitti_anno.iloc[0] = fine_anno.iloc[0] - capitale
-        anno_max = float(profitti_anno.max()) / profitto_totale * 100
-        ok = quota <= v["max_best_trade_share_pct"] and anno_max < 100
-        righe.append(_riga("6 concentrazione", quota, soglia6, SUPERATA if ok else NON_SUPERATA,
-                           f"anno migliore = {anno_max:.1f}% del profitto totale"))
+        year_end = equity.groupby(equity.index.year).last()
+        year_profits = year_end.diff()
+        year_profits.iloc[0] = year_end.iloc[0] - capital
+        max_year = float(year_profits.max()) / total_profit * 100
+        ok = share <= v["max_best_trade_share_pct"] and max_year < 100
+        rows.append(_row("6 concentration", share, threshold6, PASSED if ok else FAILED,
+                         f"best year = {max_year:.1f}% of the total profit"))
 
-    # 7) coerenza negli anni
-    anni = sorted(_anni_con_trade(trades)) if len(trades) else []
-    soglia7 = f">= {v['min_positive_years_pct']}%"
-    if not anni:
-        righe.append(_riga("7 anni positivi (%)", "non calcolabile", soglia7, NON_CALCOLABILE, "nessun trade"))
+    # 7) consistency across years
+    years = sorted(_years_with_trades(trades)) if len(trades) else []
+    threshold7 = f">= {v['min_positive_years_pct']}%"
+    if not years:
+        rows.append(_row("7 positive years (%)", "not computable", threshold7, NOT_COMPUTABLE, "no trades"))
     else:
-        annuali = m.yearly_returns(equity, capitale)
-        valutati = [a for a in anni if a in annuali.index]
-        positivi = sum(1 for a in valutati if annuali[a] > 0)
-        pct = positivi / len(valutati) * 100 if valutati else 0.0
-        righe.append(_riga("7 anni positivi (%)", pct, soglia7,
-                           SUPERATA if pct >= v["min_positive_years_pct"] else NON_SUPERATA,
-                           f"{positivi} su {len(valutati)} anni con trade"))
+        yearly = m.yearly_returns(equity, capital)
+        evaluated = [a for a in years if a in yearly.index]
+        positive = sum(1 for a in evaluated if yearly[a] > 0)
+        pct = positive / len(evaluated) * 100 if evaluated else 0.0
+        rows.append(_row("7 positive years (%)", pct, threshold7,
+                         PASSED if pct >= v["min_positive_years_pct"] else FAILED,
+                         f"{positive} of {len(evaluated)} years with trades"))
 
-    tabella = pd.DataFrame(righe)
-    tabella.attrs["tutte_superate"] = bool((tabella["esito"] == SUPERATA).all())
-    return tabella
+    table = pd.DataFrame(rows)
+    table.attrs["all_passed"] = bool((table["outcome"] == PASSED).all())
+    return table
 
 
-def all_passed(tabella: pd.DataFrame) -> bool:
-    """Vero solo se tutte e sette le verifiche sono superate («non calcolabile» = non superata)."""
-    return bool((tabella["esito"] == SUPERATA).all())
+def all_passed(table: pd.DataFrame) -> bool:
+    """True only if all seven checks are passed («not computable» = not passed)."""
+    return bool((table["outcome"] == PASSED).all())

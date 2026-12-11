@@ -1,110 +1,110 @@
-"""Registro delle strategie: legge e valida config/strategies.yaml (prompt 9.1).
+"""Registry of the strategies: reads and validates config/strategies.yaml (prompt 9.1).
 
-Formato: una voce `core` (una sola) e una lista `sleeves`.
-Tipi ammessi: core, dip_buy, breakout, screener.
-Stati ammessi: candidata, attiva, in_osservazione, in_revisione, fuori.
-Campo facoltativo dei satelliti: bench (panchina, prompt 13.2), ammesso true solo con enabled: false.
+Format: one `core` entry (only one) and a `sleeves` list.
+Allowed types: core, dip_buy, breakout, screener.
+Allowed states: candidate, active, observation, review, out.
+Optional field of the sleeves: bench (prompt 13.2), true allowed only with enabled: false.
 """
 from __future__ import annotations
 
 from typing import Any
 
-from tsystem.signals.rules import PARAMETRI_OBBLIGATORI
+from tsystem.signals.rules import REQUIRED_PARAMETERS
 from tsystem.strategies.core import CoreStrategy
 from tsystem.strategies.sleeves import SleeveStrategy
 
-TIPI = {"core", "dip_buy", "breakout", "screener"}
-STATI = {"candidata", "attiva", "in_osservazione", "in_revisione", "fuori"}
-STATI_ACCESI = {"attiva", "in_osservazione", "in_revisione"}
+TYPES = {"core", "dip_buy", "breakout", "screener"}
+STATES = {"candidate", "active", "observation", "review", "out"}
+ON_STATES = {"active", "observation", "review"}
 
 
 class RegistryError(ValueError):
-    """Errore nel registro delle strategie, con messaggio in italiano."""
+    """Error in the strategy registry, with a clear message."""
 
 
-def _numerico(valore: Any) -> bool:
-    return isinstance(valore, (int, float)) and not isinstance(valore, bool)
+def _numeric(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _universo(cfg: dict[str, Any]) -> set[str]:
+def _universe(cfg: dict[str, Any]) -> set[str]:
     u = cfg["settings"]["universe"]
-    return {str(t).upper() for chiave in ("study_tickers", "engine_candidates", "safe_candidates",
-                                           "sleeve_tickers") for t in u.get(chiave, [])}
+    return {str(t).upper() for key in ("study_tickers", "engine_candidates", "safe_candidates",
+                                        "sleeve_tickers") for t in u.get(key, [])}
 
 
-def _valida_core(core: dict[str, Any], universo: set[str]) -> None:
-    stato = core.get("state", "candidata")
-    if stato not in STATI:
-        raise RegistryError(f"Core: stato «{stato}» non ammesso. Ammessi: {', '.join(sorted(STATI))}.")
-    for chiave in ("engine", "safe"):
-        ticker = core.get(chiave)
-        if ticker is not None and str(ticker).upper() not in universo:
-            raise RegistryError(f"Core: il ticker {chiave} «{ticker}» non è nell'universo.")
-    if "trend_sma" in core and not (_numerico(core["trend_sma"]) and core["trend_sma"] >= 1):
-        raise RegistryError("Core: «trend_sma» deve essere un numero intero positivo.")
-    if "trend_buffer_pct" in core and not (_numerico(core["trend_buffer_pct"]) and core["trend_buffer_pct"] >= 0):
-        raise RegistryError("Core: «trend_buffer_pct» deve essere un numero non negativo.")
+def _validate_core(core: dict[str, Any], universe: set[str]) -> None:
+    state = core.get("state", "candidate")
+    if state not in STATES:
+        raise RegistryError(f"Core: state «{state}» not allowed. Allowed: {', '.join(sorted(STATES))}.")
+    for key in ("engine", "safe"):
+        ticker = core.get(key)
+        if ticker is not None and str(ticker).upper() not in universe:
+            raise RegistryError(f"Core: the {key} ticker «{ticker}» is not in the universe.")
+    if "trend_sma" in core and not (_numeric(core["trend_sma"]) and core["trend_sma"] >= 1):
+        raise RegistryError("Core: «trend_sma» must be a positive integer.")
+    if "trend_buffer_pct" in core and not (_numeric(core["trend_buffer_pct"]) and core["trend_buffer_pct"] >= 0):
+        raise RegistryError("Core: «trend_buffer_pct» must be a non-negative number.")
 
 
-def _valida_satellite(s: dict[str, Any], universo: set[str]) -> None:
+def _validate_sleeve(s: dict[str, Any], universe: set[str]) -> None:
     ident = s.get("id")
     if not ident or " " in str(ident):
-        raise RegistryError(f"Satellite senza id valido (serve un nome breve senza spazi): {s!r}.")
-    tipo = s.get("type")
-    if tipo not in TIPI - {"core"}:
-        raise RegistryError(f"{ident}: tipo «{tipo}» non ammesso. Ammessi: breakout, dip_buy, screener.")
-    stato = s.get("state")
-    if stato not in STATI:
-        raise RegistryError(f"{ident}: stato «{stato}» non ammesso. Ammessi: {', '.join(sorted(STATI))}.")
+        raise RegistryError(f"Sleeve without a valid id (a short name without spaces is needed): {s!r}.")
+    kind = s.get("type")
+    if kind not in TYPES - {"core"}:
+        raise RegistryError(f"{ident}: type «{kind}» not allowed. Allowed: breakout, dip_buy, screener.")
+    state = s.get("state")
+    if state not in STATES:
+        raise RegistryError(f"{ident}: state «{state}» not allowed. Allowed: {', '.join(sorted(STATES))}.")
     if not isinstance(s.get("enabled", False), bool):
-        raise RegistryError(f"{ident}: «enabled» deve essere true oppure false.")
-    if s.get("enabled") and stato not in STATI_ACCESI:
-        raise RegistryError(f"{ident}: una strategia accesa deve essere attiva, in_osservazione o in_revisione, "
-                            f"non «{stato}».")
-    fuori = [t for t in s.get("tickers") or [] if str(t).upper() not in universo]
-    if fuori:
-        raise RegistryError(f"{ident}: ticker fuori dall'universo: {', '.join(map(str, fuori))}.")
+        raise RegistryError(f"{ident}: «enabled» must be true or false.")
+    if s.get("enabled") and state not in ON_STATES:
+        raise RegistryError(f"{ident}: a switched-on strategy must be active, observation or review, "
+                            f"not «{state}».")
+    outside = [t for t in s.get("tickers") or [] if str(t).upper() not in universe]
+    if outside:
+        raise RegistryError(f"{ident}: tickers outside the universe: {', '.join(map(str, outside))}.")
     params = s.get("params") or {}
-    for nome in PARAMETRI_OBBLIGATORI.get(tipo, ()):
-        if nome not in params:
-            raise RegistryError(f"{ident}: manca il parametro obbligatorio «{nome}».")
-        if not _numerico(params[nome]):
-            raise RegistryError(f"{ident}: il parametro «{nome}» deve essere un numero, trovato {params[nome]!r}.")
+    for name in REQUIRED_PARAMETERS.get(kind, ()):
+        if name not in params:
+            raise RegistryError(f"{ident}: the required parameter «{name}» is missing.")
+        if not _numeric(params[name]):
+            raise RegistryError(f"{ident}: the parameter «{name}» must be a number, found {params[name]!r}.")
     if "bench" in s:
         if not isinstance(s["bench"], bool):
-            raise RegistryError(f"{ident}: «bench» (panchina) deve essere true oppure false.")
+            raise RegistryError(f"{ident}: «bench» must be true or false.")
         if s["bench"] and s.get("enabled"):
-            raise RegistryError(f"{ident}: un satellite in panchina (bench: true) deve avere enabled: false.")
-    if "stop_pct" in s and s["stop_pct"] is not None and not _numerico(s["stop_pct"]):
-        raise RegistryError(f"{ident}: «stop_pct» deve essere un numero.")
+            raise RegistryError(f"{ident}: a sleeve on the bench (bench: true) must have enabled: false.")
+    if "stop_pct" in s and s["stop_pct"] is not None and not _numeric(s["stop_pct"]):
+        raise RegistryError(f"{ident}: «stop_pct» must be a number.")
 
 
 def load_strategies(cfg: dict[str, Any]) -> tuple[CoreStrategy | None, list[SleeveStrategy]]:
-    """Valida il registro e restituisce (core, satelliti). Solleva RegistryError se qualcosa non va."""
+    """Validates the registry and returns (core, sleeves). Raises RegistryError if something is wrong."""
     reg = cfg.get("strategies") or {}
-    universo = _universo(cfg)
+    universe = _universe(cfg)
     core_cfg = reg.get("core")
     core = None
     if core_cfg:
-        _valida_core(core_cfg, universo)
-        core = CoreStrategy(info={"id": "core", "type": "core", "state": core_cfg.get("state", "candidata"),
+        _validate_core(core_cfg, universe)
+        core = CoreStrategy(info={"id": "core", "type": "core", "state": core_cfg.get("state", "candidate"),
                                   "params": dict(core_cfg)}, cfg=cfg)
 
-    satelliti_cfg = reg.get("sleeves") or []
-    if not isinstance(satelliti_cfg, list):
-        raise RegistryError("«sleeves» deve essere un elenco (anche vuoto: []).")
-    visti: set[str] = set()
-    satelliti = []
-    for s in satelliti_cfg:
-        _valida_satellite(s, universo)
-        if s["id"] in visti:
-            raise RegistryError(f"Id duplicato nel registro: «{s['id']}».")
-        visti.add(s["id"])
+    sleeves_cfg = reg.get("sleeves") or []
+    if not isinstance(sleeves_cfg, list):
+        raise RegistryError("«sleeves» must be a list (even empty: []).")
+    seen: set[str] = set()
+    sleeves = []
+    for s in sleeves_cfg:
+        _validate_sleeve(s, universe)
+        if s["id"] in seen:
+            raise RegistryError(f"Duplicate id in the registry: «{s['id']}».")
+        seen.add(s["id"])
         info = {"enabled": False, "tickers": [], "params": {}, **s}
         info["tickers"] = [str(t).upper() for t in info["tickers"] or []]
-        satelliti.append(SleeveStrategy(info=info))
-    accesi = sum(1 for s in satelliti if s.info["enabled"])
-    massimo = cfg["settings"]["allocation"]["max_sleeves"]
-    if accesi > massimo:
-        raise RegistryError(f"Satelliti accesi: {accesi}, ma allocation.max_sleeves è {massimo}.")
-    return core, satelliti
+        sleeves.append(SleeveStrategy(info=info))
+    switched_on = sum(1 for s in sleeves if s.info["enabled"])
+    maximum = cfg["settings"]["allocation"]["max_sleeves"]
+    if switched_on > maximum:
+        raise RegistryError(f"Switched-on sleeves: {switched_on}, but allocation.max_sleeves is {maximum}.")
+    return core, sleeves

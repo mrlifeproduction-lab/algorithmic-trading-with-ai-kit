@@ -1,18 +1,18 @@
-"""Backtest di una singola strategia e test dei vicini (prompt 12.2).
+"""Backtest of a single strategy and neighbor test (prompt 12.2).
 
-Backtest di una strategia: si usa lo STESSO percorso del sistema (signals/rules.py tramite la
-mappa dei satelliti, regimi, portfolio/sizing.target_weights, engine.run_backtest), con la sola
-strategia nel conto. I dati passati sono quelli di store.load_selection: il conto parte dal primo
-giorno della finestra di selezione; il riscaldamento serve solo agli indicatori.
+Backtest of a strategy: it uses the SAME path as the system (signals/rules.py through the
+sleeve map, regimes, portfolio/sizing.target_weights, engine.run_backtest), with only that
+strategy in the account. The data passed is that of store.load_selection: the account starts on
+the first day of the selection window; the warm-up only serves the indicators.
 
-Test dei vicini: un parametro «ottimale» trovato cercando fra molti valori è quasi sempre un caso.
-Si cambia UN parametro alla volta del ±step_pct% (passi neighbors.steps) e si guarda se il
-risultato regge («collina») o crolla («picco»).
-Perché uno alla volta e non la griglia completa: con k parametri e 2 passi la griglia completa
-costa 3^k − 1 backtest (26 con 3 parametri), uno alla volta solo 2k (6): ogni vicino è un
-tentativo che aumenta il rischio di ingannarsi, quindi se ne fanno il meno possibile.
-Solo i parametri numerici in `params` della scheda: lo stop (stop_pct) è un limite di rischio
-deciso nel prompt 10.1, non un parametro della regola, e non si varia qui.
+Neighbor test: an «optimal» parameter found by searching among many values is almost always luck.
+ONE parameter at a time is changed by ±step_pct% (steps neighbors.steps) and we look at whether the
+result holds («hill») or collapses («peak»).
+Why one at a time and not the full grid: with k parameters and 2 steps the full grid
+costs 3^k − 1 backtests (26 with 3 parameters), one at a time only 2k (6): every neighbor is a
+trial that increases the risk of fooling yourself, so as few as possible are run.
+Only the numeric parameters in the card's `params`: the stop (stop_pct) is a risk limit
+decided in prompt 10.1, not a parameter of the rule, and it is not varied here.
 """
 from __future__ import annotations
 
@@ -24,154 +24,153 @@ import numpy as np
 import pandas as pd
 
 from tsystem.analysis.regimes import regime_table
-from tsystem.backtest.collaudo import require_validated_backtester
+from tsystem.backtest.acceptance import require_validated_backtester
 from tsystem.backtest.engine import BacktestResult, Component, run_backtest
-from tsystem.backtest.metrics import calcolabile, return_over_drawdown
-from tsystem.backtest.minimum_checks import all_passed, minimum_checks
+from tsystem.backtest.metrics import computable, return_over_drawdown
+from tsystem.backtest.minimum_checks import PASSED, all_passed, minimum_checks
 from tsystem.data.store import in_selection_mask
 from tsystem.learning.experiment_log import log_experiment
 from tsystem.portfolio.sizing import target_weights
 
-FunzioniSegnale = dict[str, Callable[[pd.DataFrame, dict[str, Any]], pd.DataFrame]]
+SignalFunctions = dict[str, Callable[[pd.DataFrame, dict[str, Any]], pd.DataFrame]]
 
 
-def _funzioni(signal_functions: FunzioniSegnale | None) -> FunzioniSegnale:
+def _functions(signal_functions: SignalFunctions | None) -> SignalFunctions:
     if signal_functions is not None:
         return signal_functions
-    from tsystem.strategies.sleeves import FUNZIONI_SEGNALE
-    return FUNZIONI_SEGNALE
+    from tsystem.strategies.sleeves import SIGNAL_FUNCTIONS
+    return SIGNAL_FUNCTIONS
 
 
-def _scheda(strategy: Any) -> dict[str, Any]:
-    """Accetta una SleeveStrategy (attributo info) o direttamente il dizionario della scheda."""
-    scheda = dict(getattr(strategy, "info", strategy))
-    if not scheda.get("tickers"):
-        raise ValueError(f"La strategia «{scheda.get('id')}» non ha ticker compilati: niente da testare.")
-    return scheda
+def _card(strategy: Any) -> dict[str, Any]:
+    """Accepts a SleeveStrategy (attribute info) or directly the card dictionary."""
+    card = dict(getattr(strategy, "info", strategy))
+    if not card.get("tickers"):
+        raise ValueError(f"The strategy «{card.get('id')}» has no tickers filled in: nothing to test.")
+    return card
 
 
 def strategy_backtest(strategy: Any, cfg: dict[str, Any], data: dict[str, pd.DataFrame],
-                      cost_multiplier: float = 1.0, signal_functions: FunzioniSegnale | None = None,
+                      cost_multiplier: float = 1.0, signal_functions: SignalFunctions | None = None,
                       start: pd.Timestamp | None = None, end: pd.Timestamp | None = None) -> BacktestResult:
-    """Backtest della sola strategia (satellite) sulla finestra di selezione, costi inclusi.
+    """Backtest of the strategy (sleeve) alone on the selection window, costs included.
 
-    start/end facoltativi restringono il periodo simulato (servono al walk-forward); per
-    impostazione si usa la finestra di selezione indicata da cfg.
+    Optional start/end narrow the simulated period (used by the walk-forward); by
+    default the selection window given by cfg is used.
     """
-    scheda = _scheda(strategy)
-    funzioni = _funzioni(signal_functions)
-    if scheda["type"] not in funzioni:
-        raise NotImplementedError(f"Tipo «{scheda['type']}» senza regole in signals/rules.py.")
-    tickers = [str(t).upper() for t in scheda["tickers"]]
-    mancanti = [t for t in tickers if t not in data]
-    if mancanti:
-        raise KeyError(f"Mancano i prezzi di {', '.join(mancanti)} per la strategia {scheda['id']}.")
-    segnali = {scheda["id"]: {t: funzioni[scheda["type"]](data[t], scheda["params"]) for t in tickers}}
-    regimi = {t: regime_table(data[t], cfg) for t in tickers}
-    cfg_calc = copy.deepcopy(cfg)
-    cfg_calc["strategies"] = {"core": None, "sleeves": [scheda]}
-    pesi = target_weights(None, segnali, regimi, cfg_calc)
-    componente = Component(scheda["id"], pesi["sleeves"][scheda["id"]], scheda.get("stop_pct"))
-    riferimento = data[tickers[0]]
-    maschera = in_selection_mask(riferimento, cfg)
-    if not maschera.any():
-        raise ValueError("I dati non coprono la finestra di selezione.")
-    inizio = start if start is not None else riferimento.index[maschera][0]
-    fine = end if end is not None else riferimento.index[maschera][-1]
-    return run_backtest([componente], {t: data[t] for t in tickers}, cfg, start=inizio, end=fine,
+    card = _card(strategy)
+    functions = _functions(signal_functions)
+    if card["type"] not in functions:
+        raise NotImplementedError(f"Type «{card['type']}» has no rules in signals/rules.py.")
+    tickers = [str(t).upper() for t in card["tickers"]]
+    missing = [t for t in tickers if t not in data]
+    if missing:
+        raise KeyError(f"The prices of {', '.join(missing)} are missing for the strategy {card['id']}.")
+    signals = {card["id"]: {t: functions[card["type"]](data[t], card["params"]) for t in tickers}}
+    regimes = {t: regime_table(data[t], cfg) for t in tickers}
+    calc_cfg = copy.deepcopy(cfg)
+    calc_cfg["strategies"] = {"core": None, "sleeves": [card]}
+    weights = target_weights(None, signals, regimes, calc_cfg)
+    component = Component(card["id"], weights["sleeves"][card["id"]], card.get("stop_pct"))
+    reference = data[tickers[0]]
+    mask = in_selection_mask(reference, cfg)
+    if not mask.any():
+        raise ValueError("The data does not cover the selection window.")
+    first = start if start is not None else reference.index[mask][0]
+    last = end if end is not None else reference.index[mask][-1]
+    return run_backtest([component], {t: data[t] for t in tickers}, cfg, start=first, end=last,
                         cost_multiplier=cost_multiplier)
 
 
 def build_neighbors(params: dict[str, Any], cfg: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
-    """Vicini: UN parametro numerico alla volta, valore × (1 + passo × step_pct/100).
+    """Neighbors: ONE numeric parameter at a time, value × (1 + step × step_pct/100).
 
-    Gli interi si arrotondano all'intero; vicini duplicati o uguali alla base si scartano.
-    Restituisce (vicini, messaggi): ogni vicino è {"parametro", "passo", "valore", "params"}.
+    Integers are rounded to the integer; duplicate neighbors or neighbors equal to the base are discarded.
+    Returns (neighbors, messages): each neighbor is {"parameter", "step", "value", "params"}.
     """
-    vic = cfg["settings"]["neighbors"]
-    vicini, messaggi = [], []
-    for nome, base in params.items():
+    nb = cfg["settings"]["neighbors"]
+    neighbors, messages = [], []
+    for name, base in params.items():
         if isinstance(base, bool) or not isinstance(base, (int, float)):
             continue
-        visti = set()
-        for passo in vic["steps"]:
-            valore = base * (1 + passo * float(vic["step_pct"]) / 100)
+        seen = set()
+        for step in nb["steps"]:
+            value = base * (1 + step * float(nb["step_pct"]) / 100)
             if isinstance(base, int):
-                valore = int(round(valore))
-            if valore == base or valore in visti:
-                messaggi.append(f"{nome}: vicino {valore} (passo {passo:+d}) scartato: uguale alla base o duplicato.")
+                value = int(round(value))
+            if value == base or value in seen:
+                messages.append(f"{name}: neighbor {value} (step {step:+d}) discarded: equal to the base or duplicate.")
                 continue
-            if isinstance(base, int) and valore < 1 <= base:
-                messaggi.append(f"{nome}: vicino {valore} (passo {passo:+d}) scartato: deve restare almeno 1.")
+            if isinstance(base, int) and value < 1 <= base:
+                messages.append(f"{name}: neighbor {value} (step {step:+d}) discarded: it must stay at least 1.")
                 continue
-            visti.add(valore)
-            nuovi = dict(params)
-            nuovi[nome] = valore
-            vicini.append({"parametro": nome, "passo": passo, "valore": valore, "params": nuovi})
-    return vicini, messaggi
+            seen.add(value)
+            new_params = dict(params)
+            new_params[name] = value
+            neighbors.append({"parameter": name, "step": step, "value": value, "params": new_params})
+    return neighbors, messages
 
 
 def _rdd(result: BacktestResult, cfg: dict[str, Any]) -> float:
     v = return_over_drawdown(result.equity, int(cfg["settings"]["metrics"]["periods_per_year"]),
                              result.initial_capital)
-    return float(v) if calcolabile(v) else math.nan
+    return float(v) if computable(v) else math.nan
 
 
 def neighbors_test(strategy: Any, cfg: dict[str, Any], data: dict[str, pd.DataFrame],
-                   signal_functions: FunzioniSegnale | None = None, radice=None,
+                   signal_functions: SignalFunctions | None = None, root=None,
                    log: bool = True) -> dict[str, Any]:
-    """Test dei vicini su una strategia. Richiede il collaudo del backtester (prompt 11.3).
+    """Neighbor test on a strategy. Requires the backtester acceptance test (prompt 11.3).
 
-    Esito «collina» se la % di vicini che superano TUTTE le sette verifiche è >= min_pass_pct E la
-    mediana dei loro rendimento/drawdown è >= min_median_ratio_pct% di quello della base;
-    altrimenti «picco». Se il rendimento/drawdown della base non è calcolabile o non è positivo:
-    «picco», con una nota. Ogni vicino provato è registrato in docs/experiments.csv.
+    Outcome «hill» if the % of neighbors that pass ALL seven checks is >= min_pass_pct AND the
+    median of their return/drawdown is >= min_median_ratio_pct% of that of the base;
+    otherwise «peak». If the return/drawdown of the base is not computable or not positive:
+    «peak», with a note. Every neighbor tried is recorded in docs/experiments.csv.
     """
-    require_validated_backtester(radice)
-    vic = cfg["settings"]["neighbors"]
-    scheda = _scheda(strategy)
-    base = strategy_backtest(scheda, cfg, data, signal_functions=signal_functions)
-    verifiche_base = minimum_checks(base, cfg)
-    rdd_base = _rdd(base, cfg)
-    righe = [{"parametro": "(base)", "passo": 0, "valore": "", "trade": len(base.trades),
-              "rendimento_drawdown": rdd_base, "verifiche_superate": int((verifiche_base["esito"] == "superata").sum()),
-              "tutte_superate": all_passed(verifiche_base)}]
-    vicini, messaggi = build_neighbors(scheda.get("params") or {}, cfg)
-    for vicino in vicini:
-        variante = {**scheda, "params": vicino["params"]}
-        r = strategy_backtest(variante, cfg, data, signal_functions=signal_functions)
-        verifiche = minimum_checks(r, cfg)
+    require_validated_backtester(root)
+    nb = cfg["settings"]["neighbors"]
+    card = _card(strategy)
+    base = strategy_backtest(card, cfg, data, signal_functions=signal_functions)
+    base_checks = minimum_checks(base, cfg)
+    base_rdd = _rdd(base, cfg)
+    rows = [{"parameter": "(base)", "step": 0, "value": "", "trades": len(base.trades),
+             "return_drawdown": base_rdd, "checks_passed": int((base_checks["outcome"] == PASSED).sum()),
+             "all_passed": all_passed(base_checks)}]
+    neighbors, messages = build_neighbors(card.get("params") or {}, cfg)
+    for neighbor in neighbors:
+        variant = {**card, "params": neighbor["params"]}
+        r = strategy_backtest(variant, cfg, data, signal_functions=signal_functions)
+        checks = minimum_checks(r, cfg)
         rdd = _rdd(r, cfg)
-        righe.append({"parametro": vicino["parametro"], "passo": vicino["passo"], "valore": vicino["valore"],
-                      "trade": len(r.trades), "rendimento_drawdown": rdd,
-                      "verifiche_superate": int((verifiche["esito"] == "superata").sum()),
-                      "tutte_superate": all_passed(verifiche)})
+        rows.append({"parameter": neighbor["parameter"], "step": neighbor["step"], "value": neighbor["value"],
+                     "trades": len(r.trades), "return_drawdown": rdd,
+                     "checks_passed": int((checks["outcome"] == PASSED).sum()),
+                     "all_passed": all_passed(checks)})
         if log:
-            log_experiment(cfg, f"{scheda['id']}:vicino", "selezione",
-                           f"{vicino['parametro']}={vicino['valore']}", "eseguito",
-                           f"{len(r.trades)} trade; verifiche superate {righe[-1]['verifiche_superate']}/7",
-                           radice=radice)
-    tabella = pd.DataFrame(righe)
-    soli_vicini = tabella.iloc[1:]
-    note = list(messaggi)
-    if soli_vicini.empty:
-        esito, pct, mediana_pct = "picco", 0.0, math.nan
-        note.append("Nessun vicino costruibile: la stabilità non si può dimostrare.")
+            log_experiment(cfg, f"{card['id']}:neighbor", "selection",
+                           f"{neighbor['parameter']}={neighbor['value']}", "done",
+                           f"{len(r.trades)} trades; checks passed {rows[-1]['checks_passed']}/7",
+                           root=root)
+    table = pd.DataFrame(rows)
+    only_neighbors = table.iloc[1:]
+    notes = list(messages)
+    if only_neighbors.empty:
+        outcome, pct, median_pct = "peak", 0.0, math.nan
+        notes.append("No neighbor can be built: stability cannot be shown.")
     else:
-        pct = float(soli_vicini["tutte_superate"].mean() * 100)
-        mediana = float(np.nanmedian(soli_vicini["rendimento_drawdown"].astype(float))) \
-            if soli_vicini["rendimento_drawdown"].notna().any() else math.nan
-        if not (rdd_base > 0):
-            mediana_pct = math.nan
-            esito = "picco"
-            note.append("Rendimento/drawdown della base non calcolabile o non positivo: esito «picco».")
+        pct = float(only_neighbors["all_passed"].mean() * 100)
+        median = float(np.nanmedian(only_neighbors["return_drawdown"].astype(float))) \
+            if only_neighbors["return_drawdown"].notna().any() else math.nan
+        if not (base_rdd > 0):
+            median_pct = math.nan
+            outcome = "peak"
+            notes.append("Return/drawdown of the base not computable or not positive: outcome «peak».")
         else:
-            mediana_pct = mediana / rdd_base * 100 if not math.isnan(mediana) else math.nan
-            collina = pct >= vic["min_pass_pct"] and not math.isnan(mediana_pct) \
-                and mediana_pct >= vic["min_median_ratio_pct"]
-            esito = "collina" if collina else "picco"
-    return {"strategia": scheda["id"], "esito": esito, "tabella": tabella, "verifiche_base": verifiche_base,
-            "pct_vicini_superati": pct, "mediana_rapporto_pct": mediana_pct,
-            "soglie": {"min_pass_pct": vic["min_pass_pct"], "min_median_ratio_pct": vic["min_median_ratio_pct"]},
-            "tentativi": len(vicini), "note": note}
-
+            median_pct = median / base_rdd * 100 if not math.isnan(median) else math.nan
+            hill = pct >= nb["min_pass_pct"] and not math.isnan(median_pct) \
+                and median_pct >= nb["min_median_ratio_pct"]
+            outcome = "hill" if hill else "peak"
+    return {"strategy": card["id"], "outcome": outcome, "table": table, "base_checks": base_checks,
+            "pct_neighbors_passed": pct, "median_ratio_pct": median_pct,
+            "thresholds": {"min_pass_pct": nb["min_pass_pct"], "min_median_ratio_pct": nb["min_median_ratio_pct"]},
+            "trials": len(neighbors), "notes": notes}

@@ -1,36 +1,40 @@
-# Regole di progetto — Trading system algoritmico (solo ricerca e paper trading)
+# Project rules — Algorithmic trading system (research and paper trading only)
 
-## Scopo
-Costruire, testare e monitorare un trading system in Python su barre giornaliere. Il sistema opera SOLO in paper trading. Il metodo di lavoro è SISTEMA: Struttura, Indagine, Strategia, Test, Esecuzione, Monitoraggio, Apprendimento. L'architettura è in docs/ARCHITETTURA.md: va rispettata.
+## Purpose
+Build, test and monitor a trading system in Python on daily bars. The system trades ONLY in paper trading. The working method is SISTEMA: Structure, Investigation, Strategy, Test, Execution, Monitoring, Learning. The architecture is in docs/ARCHITECTURE.md: it must be respected.
 
-## Regole inviolabili
-1. Una sola fonte dei segnali (src/tsystem/signals/rules.py): backtest e paper usano lo stesso codice.
-2. Si decide alla chiusura della barra e si esegue all'apertura successiva. Nessun segnale può usare informazioni successive alla sua data.
-3. Il modulo rischio può solo ridurre ordini e posizioni, mai aumentarli.
-4. Modalità consentita: paper. Il codice deve rifiutare ogni altra modalità e ogni endpoint non paper.
-5. Il file .env contiene i segreti: non aprirlo, non leggerlo, non stamparlo, non modificarlo, non copiarlo. Si può solo verificare la PRESENZA delle chiavi con scripts/check_env.py, senza mostrarne i valori.
-6. Ogni ordine ha un identificativo univoco costruito da data, ticker, lato e strategia: lo stesso ordine non può essere inviato due volte.
-7. Nel dubbio non si opera e si avvisa.
-8. Mai inventare dati di mercato, risultati di backtest, prestazioni, versioni, orari o regole di broker. Se non sei sicuro, dillo e indica dove verificare.
-9. Nessuna regola di strategia cambia a causa di risultati recenti: ogni modifica passa dal registro delle modifiche (docs/change_log.md) e da un nuovo test completo.
-10. Ogni tentativo di test (anche fallito) va registrato in docs/experiments.csv. La finestra bloccata (lock) si legge UNA sola volta per strategia, dopo che tutte le scelte sono fatte.
+## Language
+- Everything written in the repository is in English: code, names, comments, docstrings, messages printed by scripts, HTML reports and user interface, generated documents and logs.
+- Talk to me (explanations, summaries, questions, end-of-task report) in the language I write in.
 
-## Come lavorare su ogni compito
-- Un modulo per compito. Prima di scrivere codice, riassumi in 5 righe cosa farai, quali file toccherai, quali assunzioni fai. Se manca un'informazione essenziale, chiedila.
-- Tocca solo i file del compito. Se serve modificare altro, fermati e proponi.
-- Percorso esatto di ogni file; codice completo, non frammenti; commenti e docstring in italiano; nomi di file e di funzioni in inglese, snake_case; type hints.
-- Indica le dipendenze, il comando esatto per eseguire e il risultato atteso.
-- Scrivi test (pytest) ed ESEGUILI davvero. Riporta comando e output reali. Non dichiarare mai superato un test non eseguito.
-- Gestisci gli errori con messaggi chiari in italiano (dati mancanti, file assenti, configurazione errata); nel dubbio, fermati con un errore esplicito.
-- Diffida dei risultati troppo belli: cerca look-ahead, costi mancanti, dati errati prima di presentarli.
-- Spiega ogni termine tecnico alla prima occorrenza, in italiano semplice.
+## Inviolable rules
+1. A single source of signals (src/tsystem/signals/rules.py): backtest and paper use the same code.
+2. Decide at the close of the bar and execute at the next open. No signal may use information later than its date.
+3. The risk module can only reduce orders and positions, never increase them.
+4. Allowed mode: paper. The code must refuse any other mode and any non-paper endpoint.
+5. The .env file contains the secrets: do not open it, do not read it, do not print it, do not change it, do not copy it. You may only check the PRESENCE of the keys with scripts/check_env.py, without showing their values.
+6. Every order has a unique identifier built from date, ticker, side and strategy: the same order cannot be sent twice.
+7. When in doubt, do not trade and warn.
+8. Never invent market data, backtest results, performance, versions, times or broker rules. If you are not sure, say so and say where to check.
+9. No strategy rule changes because of recent results: every change goes through the change log (docs/change_log.md) and a new complete test.
+10. Every test attempt (failed ones too) is logged in docs/experiments.csv. The lock window is read ONLY ONCE per strategy, after all choices are made.
 
-## Formato di fine compito
-FATTO / FILE TOCCATI / COME ESEGUIRE / RISULTATO ATTESO / TEST ESEGUITI (con output) / NON VERIFICATO / PROSSIMO PASSO.
-Al termine di ogni compito aggiorna docs/STATO.md (riga della fase, file toccati, test eseguiti, cose non verificate).
+## How to work on each task
+- One module per task. Before writing code, summarize in 5 lines what you will do, which files you will touch, which assumptions you make. If an essential piece of information is missing, ask for it.
+- Touch only the files of the task. If something else needs changing, stop and propose it.
+- Exact path of every file; complete code, not fragments; file and function names in snake_case; type hints.
+- State the dependencies, the exact command to run and the expected result.
+- Write tests (pytest) and RUN them for real. Report the real command and output. Never declare passed a test that was not run.
+- Handle errors with clear messages (missing data, absent files, wrong configuration); when in doubt, stop with an explicit error.
+- Distrust results that look too good: look for look-ahead, missing costs, wrong data before presenting them.
+- Explain every technical term the first time it appears, in plain words.
 
-## Librerie ammesse
-pandas, numpy, pyyaml, python-dotenv, yfinance, matplotlib, requests, pytest; l'SDK del broker solo in src/tsystem/execution/. Nessun database, nessun framework web. Aggiungere una libreria richiede una motivazione e la mia approvazione.
+## End-of-task format
+DONE / FILES TOUCHED / HOW TO RUN / EXPECTED RESULT / TESTS RUN (with output) / NOT VERIFIED / NEXT STEP.
+At the end of every task update docs/STATUS.md (row of the phase, files touched, tests run, things not verified).
 
-## Dove stanno le impostazioni
-Tutti i valori modificabili (ticker, date, costi, capitale, limiti) stanno in config/settings.yaml, config/strategies.yaml e config/risk.yaml. Nel codice non si scrivono numeri "magici": si leggono dalla configurazione.
+## Allowed libraries
+pandas, numpy, pyyaml, python-dotenv, yfinance, matplotlib, requests, pytest; the broker SDK only in src/tsystem/execution/. No database, no web framework. Adding a library requires a reason and my approval.
+
+## Where the settings live
+All changeable values (tickers, dates, costs, capital, limits) live in config/settings.yaml, config/strategies.yaml and config/risk.yaml. No "magic" numbers in the code: they are read from the configuration.

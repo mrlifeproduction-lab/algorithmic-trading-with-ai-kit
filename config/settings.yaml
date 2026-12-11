@@ -1,153 +1,153 @@
-# Le mie impostazioni. Tutti i valori sono esempi didattici da adattare.
+# My settings. All values are teaching examples to adapt.
 project:
   name: trading-system
-  mode: paper                  # unico valore ammesso: paper
+  mode: paper                  # only allowed value: paper
 
 data:
-  provider: yahoo              # fonte dati giornaliera gratuita (non ufficiale)
-  bar_size: 1d                 # barre giornaliere
-  adjusted: true               # prezzi aggiustati per split e dividendi
-  warmup_days: 400             # giorni di calendario scaricati PRIMA di selection_start, per gli indicatori (esempio)
-  end: null                    # data finale del download; null significa "fino a oggi"
-  download_retries: 2          # tentativi in più se il download di un ticker fallisce (esempio)
-  download_pause_seconds: 2    # pausa tra un tentativo e l'altro, in secondi (esempio)
+  provider: yahoo              # free daily data source (unofficial)
+  bar_size: 1d                 # daily bars
+  adjusted: true               # prices adjusted for splits and dividends
+  warmup_days: 400             # calendar days downloaded BEFORE selection_start, for the indicators (example)
+  end: null                    # end date of the download; null means "up to today"
+  download_retries: 2          # extra attempts if the download of a ticker fails (example)
+  download_pause_seconds: 2    # pause between one attempt and the next, in seconds (example)
 
-data_quality:                  # soglie del controllo qualità: tutti valori ESEMPIO
-  max_gap_calendar_days: 5     # salto massimo di giorni di calendario tra due barre
-  max_daily_move_pct: 25       # variazione giornaliera oltre cui si segnala, in %
-  max_zero_volume_pct: 1       # quota massima di giorni con volume zero, in %
-  min_rows: 504                # barre minime (circa due anni di borsa)
-  max_staleness_days: 5        # giorni di calendario oltre cui l'ultima barra è "vecchia"
+data_quality:                  # thresholds of the quality check: all EXAMPLE values
+  max_gap_calendar_days: 5     # maximum gap of calendar days between two bars
+  max_daily_move_pct: 25       # daily move beyond which it is reported, in %
+  max_zero_volume_pct: 1       # maximum share of days with zero volume, in %
+  min_rows: 504                # minimum bars (about two years of trading)
+  max_staleness_days: 5        # calendar days beyond which the last bar is "stale"
 
-universe:                      # esempi didattici, non raccomandazioni
+universe:                      # teaching examples, not recommendations
   study_tickers: [SPY, QQQ, IWM, DIA, XLK, XLF, XLY, XLE, XLV, XLU, GLD, TLT, IEF, SHY]
-  engine_candidates: [SPY, QQQ, IWM, DIA]    # candidati per il core (asset "motore")
-  safe_candidates: [GLD, TLT, IEF, SHY]      # candidati rifugio per il core
-  sleeve_tickers: [SPY, QQQ, IWM, DIA, XLK, XLF, XLY, GLD]   # ticker su cui testare i satelliti
+  engine_candidates: [SPY, QQQ, IWM, DIA]    # candidates for the core ("engine" asset)
+  safe_candidates: [GLD, TLT, IEF, SHY]      # safe-asset candidates for the core
+  sleeve_tickers: [SPY, QQQ, IWM, DIA, XLK, XLF, XLY, GLD]   # tickers on which to test the sleeves
 
-windows:                       # date didattiche: scegli le tue rispetto a oggi
-  selection_start: "2021-01-01"   # inizio finestra di selezione (si sceglie e si tara qui)
-  selection_end: "2024-12-31"     # fine finestra di selezione
-  lock_start: "2025-01-01"        # inizio finestra bloccata (si legge una volta sola)
-  # regola pratica: la finestra bloccata dovrebbe durare almeno 12 mesi
+windows:                       # teaching dates: choose your own relative to today
+  selection_start: "2021-01-01"   # start of the selection window (choosing and tuning happen here)
+  selection_end: "2024-12-31"     # end of the selection window
+  lock_start: "2025-01-01"        # start of the lock window (read only once)
+  # rule of thumb: the lock window should last at least 12 months
 
-regimes:                       # definizioni di trend e volatilità, uguali per studio e regimi (ESEMPI)
-  trend_sma: 200               # media mobile di riferimento per il trend, in sedute
-  vol_lookback: 20             # sedute per misurare la volatilità recente
-  vol_baseline_lookback: 252   # sedute precedenti su cui si calcola la mediana di confronto
-  volatile_size_factor: 0.5    # dimensione delle posizioni nei giorni volatili (tra 0 e 1), esempio
-  trend_buffer_pct: 0.0        # fascia % attorno alla media per evitare scambi continui; 0 = nessuna fascia
+regimes:                       # definitions of trend and volatility, the same for study and regimes (EXAMPLES)
+  trend_sma: 200               # reference moving average for the trend, in sessions
+  vol_lookback: 20             # sessions to measure recent volatility
+  vol_baseline_lookback: 252   # previous sessions over which the comparison median is computed
+  volatile_size_factor: 0.5    # position size on volatile days (between 0 and 1), example
+  trend_buffer_pct: 0.0        # % band around the average to avoid constant switching; 0 = no band
 
-asset_study:                   # parametri dello studio descrittivo: valori ESEMPIO didattici
-  benchmark: SPY               # riferimento del mercato
-  high_lookback: 50            # "nuovo massimo" = massimo delle ultime 50 chiusure
-  momentum_horizon: 20         # sedute osservate dopo un nuovo massimo
-  drop_days: 3                 # durata del "calo rapido", in sedute
-  drop_vol_lookback: 60        # sedute per misurare la volatilità normale
-  drop_vol_mult: 1.5           # quanto deve essere forte il calo rispetto alla volatilità normale
-  reversion_horizon: 5         # sedute osservate dopo un calo rapido
-  min_events_momentum: 10      # eventi minimi per giudicare il comportamento "continua"
-  min_events_reversion: 15     # eventi minimi per giudicare il comportamento "rimbalza"
-  min_ratio: 1.0               # rapporto minimo differenza / errore standard per dire "sì"
-  min_days_per_regime: 60      # giorni minimi in un regime per calcolarne le misure
-  defensive_max_corr: 0.5      # correlazione massima col benchmark per dirsi "difensivo"
-  periods_per_year: 252        # sedute di borsa in un anno, per annualizzare
+asset_study:                   # parameters of the descriptive study: teaching EXAMPLE values
+  benchmark: SPY               # market benchmark
+  high_lookback: 50            # "new high" = maximum of the last 50 closes
+  momentum_horizon: 20         # sessions observed after a new high
+  drop_days: 3                 # length of the "quick drop", in sessions
+  drop_vol_lookback: 60        # sessions to measure normal volatility
+  drop_vol_mult: 1.5           # how strong the drop must be relative to normal volatility
+  reversion_horizon: 5         # sessions observed after a quick drop
+  min_events_momentum: 10      # minimum events to judge the "continues" behavior
+  min_events_reversion: 15     # minimum events to judge the "rebounds" behavior
+  min_ratio: 1.0               # minimum ratio difference / standard error to say "yes"
+  min_days_per_regime: 60      # minimum days in a regime to compute its measures
+  defensive_max_corr: 0.5      # maximum correlation with the benchmark to count as "defensive"
+  periods_per_year: 252        # trading sessions in a year, to annualize
 
 costs:
-  cost_per_side_pct: 0.05      # costo per ogni acquisto o vendita, in % (commissioni + slippage), esempio
-  cost_stress_multiplier: 2.0  # test di stress: costi moltiplicati per questo valore
+  cost_per_side_pct: 0.05      # cost of each purchase or sale, in % (commissions + slippage), example
+  cost_stress_multiplier: 2.0  # stress test: costs multiplied by this value
 
 account:
-  starting_capital: 100000     # capitale simulato iniziale, esempio
+  starting_capital: 100000     # initial simulated capital, example
   currency: USD
 
 allocation:
-  core_pct: 70                 # quota del conto assegnata al core, esempio
-  sleeves_pct: 30              # quota assegnata ai satelliti; core_pct + sleeves_pct deve fare 100
-  max_sleeves: 3               # numero massimo di satelliti attivi
+  core_pct: 70                 # share of the account assigned to the core, example
+  sleeves_pct: 30              # share assigned to the sleeves; core_pct + sleeves_pct must add up to 100
+  max_sleeves: 3               # maximum number of active sleeves
 
-pairing:                       # abbinamento strategia–asset (prompt 8.2): valori ESEMPIO
-  max_assets_per_sleeve: 4     # numero massimo di asset provati per ciascun satellite
-  allow_uncertain: false       # se true, gli asset "incerto" entrano come "debole"
+pairing:                       # strategy–asset pairing (prompt 8.2): EXAMPLE values
+  max_assets_per_sleeve: 4     # maximum number of assets tried for each sleeve
+  allow_uncertain: false       # if true, "uncertain" assets enter as "weak"
 
-sizing:                        # dimensionamento (prompt 10.1): valori ESEMPIO
-  vol_factor_on_core: false    # il core è già governato dal suo interruttore di trend
-  min_order_value: 50          # valore minimo di un ordine, in valuta del conto
+sizing:                        # sizing (prompt 10.1): EXAMPLE values
+  vol_factor_on_core: false    # the core is already governed by its trend switch
+  min_order_value: 50          # minimum value of an order, in the account currency
 
-backtest:                      # simulazione (prompt 11.1): valori ESEMPIO
-  whole_shares: true           # azioni intere, come in un conto reale
+backtest:                      # simulation (prompt 11.1): EXAMPLE values
+  whole_shares: true           # whole shares, as in a real account
 
-metrics:                       # metriche (prompt 11.2): valori ESEMPIO
-  periods_per_year: 252        # sedute di borsa in un anno; deve coincidere con asset_study.periods_per_year
-  risk_free_pct: 0             # rendimento annuo senza rischio usato nello Sharpe, in %
+metrics:                       # metrics (prompt 11.2): EXAMPLE values
+  periods_per_year: 252        # trading sessions in a year; must match asset_study.periods_per_year
+  risk_free_pct: 0             # annual risk-free return used in the Sharpe ratio, in %
 
-lock:                          # finestra bloccata (prompt 12.1)
-  ledger_path: state/lock_ledger.json   # registro degli accessi: solo aggiunte, una riga per evento
-  require_validated_backtester: true    # nessuna lettura senza collaudo valido
+lock:                          # lock window (prompt 12.1)
+  ledger_path: state/lock_ledger.json   # access ledger: append only, one line per event
+  require_validated_backtester: true    # no read without a valid acceptance test
 
-validation:                    # sette verifiche minime (prompt 12.2/12.3): valori ESEMPIO decisi PRIMA dei risultati
-  min_trades: 30               # numero minimo di trade nella finestra di selezione
-  min_return_over_drawdown: 0.5  # CAGR / |drawdown massimo| minimo
-  max_drawdown_pct: 25         # drawdown massimo accettato, in % (valore assoluto)
-  max_best_trade_share_pct: 30 # quota massima del profitto dovuta al miglior trade, in %
-  min_positive_years_pct: 60   # % minima di anni (con trade) chiusi in positivo
+validation:                    # seven minimum checks (prompt 12.2/12.3): EXAMPLE values decided BEFORE the results
+  min_trades: 30               # minimum number of trades in the selection window
+  min_return_over_drawdown: 0.5  # minimum CAGR / |maximum drawdown|
+  max_drawdown_pct: 25         # maximum drawdown accepted, in % (absolute value)
+  max_best_trade_share_pct: 30 # maximum share of the profit due to the best trade, in %
+  min_positive_years_pct: 60   # minimum % of years (with trades) closed positive
 
-neighbors:                     # test dei vicini (prompt 12.2): valori ESEMPIO decisi PRIMA dei risultati
-  step_pct: 20                 # ampiezza del passo: un vicino è il valore × (1 ± 20%)
-  steps: [-1, 1]               # passi provati per ogni parametro (uno alla volta)
-  min_pass_pct: 70             # % minima di vicini che superano tutte le sette verifiche
-  min_median_ratio_pct: 60     # mediana del rendimento/drawdown dei vicini in % di quello della base
+neighbors:                     # neighbors test (prompt 12.2): EXAMPLE values decided BEFORE the results
+  step_pct: 20                 # step size: a neighbor is the value × (1 ± 20%)
+  steps: [-1, 1]               # steps tried for each parameter (one at a time)
+  min_pass_pct: 70             # minimum % of neighbors passing all seven checks
+  min_median_ratio_pct: 60     # median return/drawdown of the neighbors in % of the base
 
-walkforward:                   # walk-forward a parametri fissi (prompt 12.4): valori ESEMPIO decisi in anticipo
-  test_months: 6               # durata di ogni tratto di test, in mesi (non c'è una finestra «train»: i parametri sono fissi)
-  min_segments: 4              # tratti valutabili minimi per poter giudicare
-  min_trades_per_segment: 3    # trade minimi perché un tratto sia valutabile
-  min_pass_pct: 60             # % minima di tratti valutabili superati
+walkforward:                   # walk-forward with fixed parameters (prompt 12.4): EXAMPLE values decided in advance
+  test_months: 6               # length of each test segment, in months (there is no «train» window: the parameters are fixed)
+  min_segments: 4              # minimum evaluable segments to be able to judge
+  min_trades_per_segment: 3    # minimum trades for a segment to be evaluable
+  min_pass_pct: 60             # minimum % of evaluable segments passed
 
-montecarlo:                    # Monte Carlo sui trade (prompt 12.5): valori ESEMPIO decisi in anticipo
-  n_runs: 1000                 # numero di rimescolamenti e di campioni
-  seed: 12345                  # seme fisso: stesso seme, stesso risultato
-  max_dd_p95_pct: 30           # 95° percentile del drawdown accettato, in % (valore assoluto)
-  min_positive_pct: 70         # % minima di campioni con rendimento finale positivo
+montecarlo:                    # Monte Carlo on the trades (prompt 12.5): EXAMPLE values decided in advance
+  n_runs: 1000                 # number of reshuffles and of samples
+  seed: 12345                  # fixed seed: same seed, same result
+  max_dd_p95_pct: 30           # accepted 95th percentile of the drawdown, in % (absolute value)
+  min_positive_pct: 70         # minimum % of samples with a positive final return
 
-stress:                        # stress dei costi (prompt 12.6): valori ESEMPIO decisi in anticipo
-  multipliers: [1, 2, 3, 4, 5] # moltiplicatori dei costi provati
-  gate_multiplier: 2           # moltiplicatore del cancello G3: deve coincidere con costs.cost_stress_multiplier
+stress:                        # cost stress (prompt 12.6): EXAMPLE values decided in advance
+  multipliers: [1, 2, 3, 4, 5] # cost multipliers tried
+  gate_multiplier: 2           # multiplier of gate G3: must match costs.cost_stress_multiplier
 
-selection:                     # ricerca dei satelliti (prompt 13.2): valori ESEMPIO decisi in anticipo
-  max_sleeve_corr: 0.6         # correlazione massima dei profitti giornalieri con i satelliti già scelti
-  min_improvement_pct: 5       # miglioramento minimo, relativo, del rendimento/drawdown del conto
-  min_trades_lock: 10          # trade minimi nella finestra bloccata perché l'esito sia decidibile
+selection:                     # sleeve search (prompt 13.2): EXAMPLE values decided in advance
+  max_sleeve_corr: 0.6         # maximum correlation of daily profits with the sleeves already chosen
+  min_improvement_pct: 5       # minimum relative improvement of the account return/drawdown
+  min_trades_lock: 10          # minimum trades in the lock window for the outcome to be decidable
 
-reselect:                      # test della ri-selezione trimestrale (prompt 13.4): valori ESEMPIO decisi in anticipo
-  interval_months: 3           # ogni quanti mesi si rifà la scelta dei satelliti
-  min_history_months: 24       # storia minima prima della prima scelta
-  random_draws: 200            # scelte casuali di confronto
-  seed: 12345                  # seme fisso: stesso seme, stessa distribuzione
-  min_beat_random_pct: 60      # il metodo deve battere almeno questa % delle scelte casuali
+reselect:                      # quarterly reselection test (prompt 13.4): EXAMPLE values decided in advance
+  interval_months: 3           # how many months between sleeve reselections
+  min_history_months: 24       # minimum history before the first choice
+  random_draws: 200            # random comparison choices
+  seed: 12345                  # fixed seed: same seed, same distribution
+  min_beat_random_pct: 60      # the method must beat at least this % of the random choices
 
 risk:
   config_file: config/risk.yaml
 
-broker:                        # collegamento al broker (prompt 14.1): SOLO conto paper
-  # Fonte: documentazione ufficiale Alpaca (docs.alpaca.markets, pagine «Authentication» e definizioni
-  # OpenAPI della Trading API), consultata l'11/12/2026. Va riverificata alla data di uso.
-  # L'indirizzo è quello del conto SIMULATO (paper). Il codice rifiuta qualsiasi altro indirizzo.
+broker:                        # broker connection (prompt 14.1): paper account ONLY
+  # Source: official Alpaca documentation (docs.alpaca.markets, «Authentication» pages and OpenAPI
+  # definitions of the Trading API), consulted on 11/12/2026. Check it again on the date of use.
+  # The address is that of the SIMULATED (paper) account. The code refuses any other address.
   paper_base_url: https://paper-api.alpaca.markets
-  timeout_seconds: 15          # attesa massima di una risposta, in secondi (esempio)
-  retries: 2                   # tentativi in più per le sole LETTURE e gli annullamenti; mai per un invio ordine
-  retry_pause_seconds: 2       # pausa tra un tentativo e l'altro, in secondi (esempio)
+  timeout_seconds: 15          # maximum wait for a response, in seconds (example)
+  retries: 2                   # extra attempts for READS and cancellations only; never for an order submission
+  retry_pause_seconds: 2       # pause between one attempt and the next, in seconds (example)
 
 execution:
   market_timezone: America/New_York
-  evening_after_close_minutes: 45   # minuti dalla CHIUSURA del mercato dopo cui gira il ciclo serale (esempio)
-  morning_after_open_minutes: 5     # minuti dall'APERTURA dopo cui gira il controllo mattutino (esempio)
-  state_path: state/state.json      # file di stato: posizioni, stop, ordini in coda (prompt 14.2)
-  cash_buffer_pct: 2                # quota del conto lasciata libera per la differenza tra ultima chiusura e apertura (esempio)
-  # Il valore minimo di un ordine è sizing.min_order_value: non si duplica qui.
-  # Gli orari si contano dalla chiusura e dall'apertura reali della seduta, non da un'ora fissa:
-  # le mezze giornate e l'ora legale cambierebbero il momento giusto. Il prompt 15.1 usa queste chiavi.
+  evening_after_close_minutes: 45   # minutes after the market CLOSE when the evening cycle runs (example)
+  morning_after_open_minutes: 5     # minutes after the OPEN when the morning check runs (example)
+  state_path: state/state.json      # state file: positions, stops, queued orders (prompt 14.2)
+  cash_buffer_pct: 2                # share of the account left free for the difference between last close and open (example)
+  # The minimum value of an order is sizing.min_order_value: it is not duplicated here.
+  # Times are counted from the real close and open of the session, not from a fixed hour:
+  # half days and daylight saving time would change the right moment. Prompt 15.1 uses these keys.
 
 alerts:
-  enabled: false               # gli avvisi si attivano nel capitolo 15
+  enabled: false               # alerts are switched on in chapter 15
   channel: messaging

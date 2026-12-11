@@ -1,9 +1,9 @@
-# Limiti di rischio. TUTTI i valori sono ESEMPI didattici da adattare.
-max_order_pct: 75              # quota massima del conto per un singolo ordine, esempio
-max_total_exposure_pct: 100    # esposizione totale massima, esempio
-soft_daily_loss_pct: 3         # sopra questa perdita giornaliera non si aprono nuovi satelliti, esempio
-pause_daily_loss_pct: 5        # sopra questa perdita giornaliera si crea il file di pausa, esempio
-leverage_allowed: false        # nessuna leva nel sistema di base
-max_ticker_pct: 80             # quota massima di un singolo ticker (somma di core e satelliti), esempio
-max_risk_per_trade_pct: 0.5    # perdita massima per operazione, in % del conto (con lo stop), esempio
-pause_drawdown_pct: 15         # calo dal massimo del conto oltre il quale scatta la pausa, esempio
+# Risk limits. ALL values are teaching EXAMPLES to adapt.
+max_order_pct: 75              # maximum share of the account for a single order, example
+max_total_exposure_pct: 100    # maximum total exposure, example
+soft_daily_loss_pct: 3         # above this daily loss no new sleeves are opened, example
+pause_daily_loss_pct: 5        # above this daily loss the pause file is created, example
+leverage_allowed: false        # no leverage in the basic system
+max_ticker_pct: 80             # maximum share of a single ticker (sum of core and sleeves), example
+max_risk_per_trade_pct: 0.5    # maximum loss per trade, in % of the account (with the stop), example
+pause_drawdown_pct: 15         # drop from the account peak beyond which the pause triggers, example

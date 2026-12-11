@@ -1,6 +1,6 @@
-"""Report HTML dello studio degli asset (prompt 6.2).
+"""HTML report of the asset study (prompt 6.2).
 
-Solo misure, nessuna conclusione sulla «bontà» degli asset e nessuna previsione.
+Measures only, no conclusion on how «good» the assets are and no forecast.
 """
 from __future__ import annotations
 
@@ -12,64 +12,64 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from tsystem.monitoring.report import (COLORI, box_avvertenza, box_guida, build_page, figure_to_html,
-                                       table_to_html)
+from tsystem.monitoring.report import (COLORS, build_page, figure_to_html, guide_box, table_to_html,
+                                       warning_box)
 
-COLONNE_TABELLA = {
-    "etichetta": "Etichetta complessiva", "mom_etichetta": "Continua dopo nuovi massimi",
-    "mom_n": "Eventi (massimi)", "mom_rapporto": "Rapporto (massimi)",
-    "rev_etichetta": "Rimbalza dopo cali rapidi", "rev_n": "Eventi (cali)", "rev_rapporto": "Rapporto (cali)",
-    "difensivo": "Difensivo", "descrizione": "Descrizione",
+TABLE_COLUMNS = {
+    "label": "Overall label", "mom_label": "Continues after new highs",
+    "mom_n": "Events (highs)", "mom_ratio": "Ratio (highs)",
+    "rev_label": "Rebounds after quick drops", "rev_n": "Events (drops)", "rev_ratio": "Ratio (drops)",
+    "defensive": "Defensive", "description": "Description",
 }
 
-COSA_STAI_GUARDANDO = (
-    "Questo è uno studio DESCRITTIVO: mostra come ogni asset si è comportato nella finestra di selezione. "
-    "Non è un backtest e non dice nulla di certo sul futuro. "
-    "Le etichette riassumono misure calcolate su eventi del passato, spesso pochi. "
-    "«Dati insufficienti» significa che gli eventi erano troppo pochi per giudicare. "
-    "Nessun dato della finestra bloccata è stato usato. "
-    "Usa il report per capire gli asset, non per scegliere dove investire."
+WHAT_YOU_ARE_LOOKING_AT = (
+    "This is a DESCRIPTIVE study: it shows how each asset behaved in the selection window. "
+    "It is not a backtest and it says nothing certain about the future. "
+    "The labels summarise measures computed on past events, often few of them. "
+    "«Insufficient data» means that there were too few events to judge. "
+    "No data from the lock window was used. "
+    "Use the report to understand the assets, not to choose where to invest."
 )
 
-COME_LEGGERE = (
-    "Parti dalla tabella delle etichette: «sì» vuol dire che dopo l'evento il rendimento medio è stato più "
-    "alto del confronto alla pari con un rapporto almeno pari alla soglia; «incerto» che era più alto ma "
-    "con poca evidenza; «no» che non era più alto. Poi guarda i grafici: il divario di trend confronta i "
-    "giorni sopra e sotto la media, il rapporto volatile/calmo dice quanto si muove l'asset dopo i giorni "
-    "agitati. Infine le mappe di correlazione mostrano quali asset si muovono insieme."
+HOW_TO_READ = (
+    "Start from the label table: «yes» means that after the event the average return was higher "
+    "than the like-for-like comparison with a ratio at least equal to the threshold; «uncertain» that it was higher but "
+    "with little evidence; «no» that it was not higher. Then look at the charts: the trend gap compares the "
+    "days above and below the average, the volatile/calm ratio says how much the asset moves after "
+    "turbulent days. Finally the correlation maps show which assets move together."
 )
 
-LIMITI = (
-    "Campioni piccoli: con poche decine di eventi una media cambia molto per pochi giorni diversi. "
-    "Finestra unica: un altro periodo potrebbe dare etichette diverse. "
-    "L'errore standard è una semplificazione che ignora la dipendenza tra giorni vicini. "
-    "Nessuna di queste misure è una prova di cosa accadrà."
+LIMITS = (
+    "Small samples: with a few dozen events an average changes a lot for a few different days. "
+    "Single window: another period could give different labels. "
+    "The standard error is a simplification that ignores the dependence between nearby days. "
+    "None of these measures is proof of what will happen."
 )
 
 
-def _grafico_trend(tabella: pd.DataFrame) -> plt.Figure:
+def _trend_chart(table: pd.DataFrame) -> plt.Figure:
     fig, ax = plt.subplots(figsize=(10, 4))
-    x = np.arange(len(tabella))
-    ax.bar(x - 0.2, tabella["rend_ann_sopra"] * 100, 0.4, label="giorni sopra la media", color=COLORI["navy"])
-    ax.bar(x + 0.2, tabella["rend_ann_sotto"] * 100, 0.4, label="giorni sotto la media", color=COLORI["azzurro"])
-    ax.axhline(0, color=COLORI["grigio"], linewidth=0.8)
-    ax.set_xticks(x, tabella.index)
-    ax.set_ylabel("rendimento annualizzato del giorno dopo (%)")
+    x = np.arange(len(table))
+    ax.bar(x - 0.2, table["ann_return_above"] * 100, 0.4, label="days above the average", color=COLORS["navy"])
+    ax.bar(x + 0.2, table["ann_return_below"] * 100, 0.4, label="days below the average", color=COLORS["blue"])
+    ax.axhline(0, color=COLORS["grey"], linewidth=0.8)
+    ax.set_xticks(x, table.index)
+    ax.set_ylabel("annualised return of the next day (%)")
     ax.legend(frameon=False)
     ax.spines[["top", "right"]].set_visible(False)
     return fig
 
 
-def _grafico_volatilita(tabella: pd.DataFrame) -> plt.Figure:
+def _volatility_chart(table: pd.DataFrame) -> plt.Figure:
     fig, ax = plt.subplots(figsize=(10, 3.5))
-    ax.bar(tabella.index, tabella["rapporto_volatile_calmo"], color=COLORI["verde"])
-    ax.axhline(1, color=COLORI["grigio"], linewidth=0.8, linestyle="--")
-    ax.set_ylabel("movimento dopo giorni volatili / calmi")
+    ax.bar(table.index, table["volatile_calm_ratio"], color=COLORS["green"])
+    ax.axhline(1, color=COLORS["grey"], linewidth=0.8, linestyle="--")
+    ax.set_ylabel("move after volatile / calm days")
     ax.spines[["top", "right"]].set_visible(False)
     return fig
 
 
-def _mappa(corr: pd.DataFrame, titolo: str) -> plt.Figure:
+def _heatmap(corr: pd.DataFrame, title: str) -> plt.Figure:
     n = len(corr)
     fig, ax = plt.subplots(figsize=(max(4, 0.6 * n + 2), max(3.5, 0.55 * n + 1.5)))
     img = ax.imshow(corr.to_numpy(dtype=float), cmap="RdBu_r", vmin=-1, vmax=1)
@@ -77,66 +77,66 @@ def _mappa(corr: pd.DataFrame, titolo: str) -> plt.Figure:
     ax.set_yticks(range(n), corr.index)
     for i in range(n):
         for j in range(n):
-            valore = corr.iat[i, j]
-            if pd.notna(valore):
-                ax.text(j, i, f"{valore:.2f}", ha="center", va="center", fontsize=7,
-                        color="white" if abs(valore) > 0.6 else "#1f2933")
-    ax.set_title(titolo, fontsize=10)
+            value = corr.iat[i, j]
+            if pd.notna(value):
+                ax.text(j, i, f"{value:.2f}", ha="center", va="center", fontsize=7,
+                        color="white" if abs(value) > 0.6 else "#1f2933")
+    ax.set_title(title, fontsize=10)
     fig.colorbar(img, ax=ax, fraction=0.046, pad=0.04)
     return fig
 
 
-def build_asset_report(tabella: pd.DataFrame, corr: pd.DataFrame, corr_giu: pd.DataFrame,
-                       cfg: dict[str, Any], impronta: str) -> str:
-    """Restituisce l'HTML completo del report."""
-    finestre = cfg["settings"]["windows"]
-    t = tabella.copy()
+def build_asset_report(table: pd.DataFrame, corr: pd.DataFrame, corr_down: pd.DataFrame,
+                       cfg: dict[str, Any], fingerprint: str) -> str:
+    """Returns the complete HTML of the report."""
+    windows = cfg["settings"]["windows"]
+    t = table.copy()
     t.index.name = "ticker"
-    t = t.reset_index().sort_values(["etichetta", "ticker"]).set_index("ticker")
-    presenti = [c for c in COLONNE_TABELLA if c in t.columns]
-    tab = t[presenti].rename(columns=COLONNE_TABELLA)
-    intero = {COLONNE_TABELLA["mom_n"]: lambda v: f"{int(v)}", COLONNE_TABELLA["rev_n"]: lambda v: f"{int(v)}"}
+    t = t.reset_index().sort_values(["label", "ticker"]).set_index("ticker")
+    present = [c for c in TABLE_COLUMNS if c in t.columns]
+    tab = t[present].rename(columns=TABLE_COLUMNS)
+    integer = {TABLE_COLUMNS["mom_n"]: lambda v: f"{int(v)}", TABLE_COLUMNS["rev_n"]: lambda v: f"{int(v)}"}
 
-    dati_usati = table_to_html(pd.DataFrame({
-        "Voce": ["Finestra di selezione", "Numero di ticker", "Impronta di riproducibilità", "Report creato il"],
-        "Valore": [f"{finestre['selection_start']} → {finestre['selection_end']}", str(len(t)), impronta,
-                   datetime.now().strftime("%Y-%m-%d %H:%M")],
-    }), indice=False)
+    data_used = table_to_html(pd.DataFrame({
+        "Item": ["Selection window", "Number of tickers", "Reproducibility fingerprint", "Report created on"],
+        "Value": [f"{windows['selection_start']} → {windows['selection_end']}", str(len(t)), fingerprint,
+                  datetime.now().strftime("%Y-%m-%d %H:%M")],
+    }), index=False)
 
-    sezioni = [
-        ("Cosa stai guardando", box_avvertenza(COSA_STAI_GUARDANDO)),
-        ("Dati usati", dati_usati),
-        ("Etichette per asset", table_to_html(tab, intero)),
-        ("Divario di trend", figure_to_html(_grafico_trend(t),
-            "Per ogni ticker: rendimento medio del giorno DOPO, annualizzato, quando alla chiusura il prezzo era "
-            "sopra (blu scuro) o sotto (azzurro) la sua media mobile. Barre assenti = dati mancanti.")),
-        ("Giorni calmi e volatili", figure_to_html(_grafico_volatilita(t),
-            "Rapporto tra il movimento assoluto medio del giorno dopo nei giorni volatili e in quelli calmi. "
-            "Sopra la linea tratteggiata (1) l'asset si è mosso di più dopo i giorni agitati.")),
-        ("Con chi si muove ciascun asset",
-            figure_to_html(_mappa(corr, "Tutta la finestra di selezione"),
-                "Correlazione dei rendimenti giornalieri: 1 = si muovono sempre insieme, 0 = nessun legame "
-                "lineare, -1 = sempre in direzioni opposte. Scala fissa da -1 a +1.")
-            + figure_to_html(_mappa(corr_giu, "Solo giorni dopo una chiusura del benchmark sotto la media"),
-                "Stessa misura, ma solo nei giorni in cui il benchmark aveva chiuso sotto la sua media il giorno "
-                "prima: mostra chi si è mosso insieme al mercato nelle fasi deboli.")),
-        ("Come leggere questo report", box_guida(COME_LEGGERE)),
-        ("Limiti", box_avvertenza(LIMITI)),
+    sections = [
+        ("What you are looking at", warning_box(WHAT_YOU_ARE_LOOKING_AT)),
+        ("Data used", data_used),
+        ("Labels per asset", table_to_html(tab, integer)),
+        ("Trend gap", figure_to_html(_trend_chart(t),
+            "For each ticker: average return of the NEXT day, annualised, when at the close the price was "
+            "above (dark blue) or below (light blue) its moving average. Missing bars = missing data.")),
+        ("Calm and volatile days", figure_to_html(_volatility_chart(t),
+            "Ratio between the average absolute move of the next day on volatile days and on calm days. "
+            "Above the dashed line (1) the asset moved more after turbulent days.")),
+        ("What each asset moves with",
+            figure_to_html(_heatmap(corr, "Whole selection window"),
+                "Correlation of daily returns: 1 = they always move together, 0 = no linear "
+                "link, -1 = always in opposite directions. Fixed scale from -1 to +1.")
+            + figure_to_html(_heatmap(corr_down, "Only days after a benchmark close below its average"),
+                "Same measure, but only on the days when the benchmark had closed below its average the day "
+                "before: it shows which assets moved with the market in weak phases.")),
+        ("How to read this report", guide_box(HOW_TO_READ)),
+        ("Limits", warning_box(LIMITS)),
     ]
-    return build_page("Studio degli asset — finestra di selezione", sezioni,
-                      "Studio descrittivo del passato. Non è una raccomandazione né una previsione.")
+    return build_page("Asset study — selection window", sections,
+                      "Descriptive study of the past. It is neither a recommendation nor a forecast.")
 
 
-def write_asset_report(radice: Path, cfg: dict[str, Any], impronta: str) -> Path:
-    """Legge i risultati del 6.1 da reports/ e scrive reports/asset_study.html."""
-    cartella = radice / "reports"
-    file_attesi = ["asset_study.csv", "asset_correlation.csv", "asset_correlation_benchmark_down.csv"]
-    mancanti = [f for f in file_attesi if not (cartella / f).exists()]
-    if mancanti:
-        raise FileNotFoundError(f"Mancano {', '.join(mancanti)}: esegui prima scripts/run_asset_study.py.")
-    tabella = pd.read_csv(cartella / file_attesi[0], index_col=0)
-    corr = pd.read_csv(cartella / file_attesi[1], index_col=0)
-    corr_giu = pd.read_csv(cartella / file_attesi[2], index_col=0)
-    percorso = cartella / "asset_study.html"
-    percorso.write_text(build_asset_report(tabella, corr, corr_giu, cfg, impronta), encoding="utf-8")
-    return percorso
+def write_asset_report(root: Path, cfg: dict[str, Any], fingerprint: str) -> Path:
+    """Reads the results of 6.1 from reports/ and writes reports/asset_study.html."""
+    folder = root / "reports"
+    expected = ["asset_study.csv", "asset_correlation.csv", "asset_correlation_benchmark_down.csv"]
+    missing = [f for f in expected if not (folder / f).exists()]
+    if missing:
+        raise FileNotFoundError(f"{', '.join(missing)} missing: run scripts/run_asset_study.py first.")
+    table = pd.read_csv(folder / expected[0], index_col=0)
+    corr = pd.read_csv(folder / expected[1], index_col=0)
+    corr_down = pd.read_csv(folder / expected[2], index_col=0)
+    path = folder / "asset_study.html"
+    path.write_text(build_asset_report(table, corr, corr_down, cfg, fingerprint), encoding="utf-8")
+    return path

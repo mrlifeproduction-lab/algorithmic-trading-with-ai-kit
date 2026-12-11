@@ -1,8 +1,8 @@
-"""Indicatori tecnici (prompt 6.1; esteso nel prompt 9.1).
+"""Technical indicators (prompt 6.1; extended in prompt 9.1).
 
-Funzioni pure. Tutte usano solo dati fino al giorno t, tranne forward_return,
-che guarda AVANTI per costruzione e lo dichiara nel nome: serve solo a studiare,
-mai come segnale. Le prime righe senza dati sufficienti restano mancanti.
+Pure functions. All of them use only data up to day t, except forward_return,
+which looks AHEAD by construction and says so in its name: it is only for studying,
+never as a signal. The first rows without enough data stay missing.
 """
 from __future__ import annotations
 
@@ -10,119 +10,119 @@ import numpy as np
 import pandas as pd
 
 
-def sma(serie: pd.Series, n: int) -> pd.Series:
-    """Media mobile semplice delle ultime n osservazioni (oggi compreso)."""
-    return serie.rolling(n, min_periods=n).mean()
+def sma(series: pd.Series, n: int) -> pd.Series:
+    """Simple moving average of the last n observations (today included)."""
+    return series.rolling(n, min_periods=n).mean()
 
 
-def rolling_vol(rendimenti: pd.Series, n: int) -> pd.Series:
-    """Volatilità: deviazione standard mobile degli ultimi n rendimenti giornalieri."""
-    return rendimenti.rolling(n, min_periods=n).std()
+def rolling_vol(returns: pd.Series, n: int) -> pd.Series:
+    """Volatility: rolling standard deviation of the last n daily returns."""
+    return returns.rolling(n, min_periods=n).std()
 
 
-def is_new_high(serie: pd.Series, n: int) -> pd.Series:
-    """Vero se la chiusura di oggi è il massimo delle ultime n chiusure (oggi compreso).
+def is_new_high(series: pd.Series, n: int) -> pd.Series:
+    """True if today's close is the maximum of the last n closes (today included).
 
-    Restituisce valori booleani con «mancante» nelle prime n-1 righe.
+    Returns boolean values with «missing» in the first n-1 rows.
     """
-    massimo = serie.rolling(n, min_periods=n).max()
-    risultato = (serie >= massimo).astype("boolean")
-    return risultato.mask(massimo.isna())
+    maximum = series.rolling(n, min_periods=n).max()
+    result = (series >= maximum).astype("boolean")
+    return result.mask(maximum.isna())
 
 
-def forward_return(serie: pd.Series, h: int) -> pd.Series:
-    """RISULTATO FUTURO: chiusura tra h sedute / chiusura di oggi - 1.
+def forward_return(series: pd.Series, h: int) -> pd.Series:
+    """FUTURE RESULT: close in h sessions / today's close - 1.
 
-    Usa informazioni successive al giorno t: solo per studi descrittivi, MAI come segnale.
+    It uses information after day t: only for descriptive studies, NEVER as a signal.
     """
-    return serie.shift(-h) / serie - 1
+    return series.shift(-h) / series - 1
 
 
-# ---------------------------------------------------------------- aggiunte del prompt 9.1
-def _wilder(valori: pd.Series, n: int) -> pd.Series:
-    """Smussamento di Wilder: prima media semplice dei primi n valori, poi
-    media_oggi = media_ieri + (valore_oggi - media_ieri) / n  (alpha = 1/n)."""
-    arr = valori.to_numpy(dtype=float)
+# ---------------------------------------------------------------- additions of prompt 9.1
+def _wilder(values: pd.Series, n: int) -> pd.Series:
+    """Wilder smoothing: first a simple average of the first n values, then
+    avg_today = avg_yesterday + (value_today - avg_yesterday) / n  (alpha = 1/n)."""
+    arr = values.to_numpy(dtype=float)
     out = np.full(len(arr), np.nan)
-    validi = np.flatnonzero(~np.isnan(arr))
-    if len(validi) < n:
-        return pd.Series(out, index=valori.index)
-    inizio = validi[0]
-    finestra = arr[inizio:inizio + n]
-    if np.isnan(finestra).any():
-        return pd.Series(out, index=valori.index)
-    pos = inizio + n - 1
-    out[pos] = finestra.mean()
+    valid = np.flatnonzero(~np.isnan(arr))
+    if len(valid) < n:
+        return pd.Series(out, index=values.index)
+    start = valid[0]
+    window = arr[start:start + n]
+    if np.isnan(window).any():
+        return pd.Series(out, index=values.index)
+    pos = start + n - 1
+    out[pos] = window.mean()
     for i in range(pos + 1, len(arr)):
         out[i] = out[i - 1] + (arr[i] - out[i - 1]) / n if not np.isnan(arr[i]) else np.nan
-    return pd.Series(out, index=valori.index)
+    return pd.Series(out, index=values.index)
 
 
-def ema(serie: pd.Series, n: int) -> pd.Series:
-    """Media mobile esponenziale con alpha = 2/(n+1), avviata dopo n valori.
+def ema(series: pd.Series, n: int) -> pd.Series:
+    """Exponential moving average with alpha = 2/(n+1), started after n values.
 
-    A cosa serve: una media che reagisce prima della media semplice ai movimenti recenti.
-    Esempio: ema([10, 11, 12], 2) → mancante, 10.5 (media dei primi 2), 11.5 (10.5 + 2/3·(12-10.5)).
+    What it is for: an average that reacts to recent moves sooner than the simple average.
+    Example: ema([10, 11, 12], 2) → missing, 10.5 (average of the first 2), 11.5 (10.5 + 2/3·(12-10.5)).
     """
-    arr = serie.to_numpy(dtype=float)
+    arr = series.to_numpy(dtype=float)
     out = np.full(len(arr), np.nan)
     if len(arr) >= n:
         alpha = 2.0 / (n + 1)
         out[n - 1] = arr[:n].mean()
         for i in range(n, len(arr)):
             out[i] = out[i - 1] + alpha * (arr[i] - out[i - 1])
-    return pd.Series(out, index=serie.index)
+    return pd.Series(out, index=series.index)
 
 
-def rsi(serie: pd.Series, n: int) -> pd.Series:
-    """Relative Strength Index con smussamento di Wilder, tra 0 e 100.
+def rsi(series: pd.Series, n: int) -> pd.Series:
+    """Relative Strength Index with Wilder smoothing, between 0 and 100.
 
-    A cosa serve: misura quanto sono stati forti i rialzi rispetto ai ribassi recenti;
-    valori bassi indicano un calo recente marcato (ipervenduto).
-    Esempio con n=2 e prezzi 10, 11, 10: rialzi 1, 0; ribassi 0, 1 → medie 0.5 e 0.5 → RSI 50.
-    Se nelle medie non ci sono ribassi l'RSI vale 100; senza rialzi né ribassi vale 50.
+    What it is for: it measures how strong the recent rises were compared with the falls;
+    low values indicate a marked recent drop (oversold).
+    Example with n=2 and prices 10, 11, 10: rises 1, 0; falls 0, 1 → averages 0.5 and 0.5 → RSI 50.
+    If there are no falls in the averages the RSI is 100; with neither rises nor falls it is 50.
     """
-    delta = serie.diff()
-    rialzi = _wilder(delta.clip(lower=0), n)
-    ribassi = _wilder((-delta).clip(lower=0), n)
+    delta = series.diff()
+    ups = _wilder(delta.clip(lower=0), n)
+    downs = _wilder((-delta).clip(lower=0), n)
     with np.errstate(divide="ignore", invalid="ignore"):
-        valore = 100 - 100 / (1 + rialzi / ribassi)
-    valore = valore.where(ribassi != 0, 100.0)
-    valore = valore.where(~((rialzi == 0) & (ribassi == 0)), 50.0)
-    return valore.where(rialzi.notna() & ribassi.notna())
+        value = 100 - 100 / (1 + ups / downs)
+    value = value.where(downs != 0, 100.0)
+    value = value.where(~((ups == 0) & (downs == 0)), 50.0)
+    return value.where(ups.notna() & downs.notna())
 
 
 def atr(high: pd.Series, low: pd.Series, close: pd.Series, n: int) -> pd.Series:
-    """Average True Range con smussamento di Wilder.
+    """Average True Range with Wilder smoothing.
 
-    A cosa serve: misura l'ampiezza tipica di movimento giornaliero, comprese le aperture in salto.
-    True range = massimo tra (high - low), |high - close di ieri|, |low - close di ieri|.
-    Esempio: ieri close 10; oggi high 12, low 11 → true range = max(1, 2, 1) = 2.
+    What it is for: it measures the typical width of a daily move, gap openings included.
+    True range = maximum of (high - low), |high - yesterday's close|, |low - yesterday's close|.
+    Example: yesterday close 10; today high 12, low 11 → true range = max(1, 2, 1) = 2.
     """
-    ieri = close.shift(1)
-    tr = pd.concat([high - low, (high - ieri).abs(), (low - ieri).abs()], axis=1).max(axis=1, skipna=False)
+    yesterday = close.shift(1)
+    tr = pd.concat([high - low, (high - yesterday).abs(), (low - yesterday).abs()], axis=1).max(axis=1, skipna=False)
     return _wilder(tr, n)
 
 
-def rolling_max(serie: pd.Series, n: int) -> pd.Series:
-    """Massimo delle ultime n osservazioni, oggi compreso.
+def rolling_max(series: pd.Series, n: int) -> pd.Series:
+    """Maximum of the last n observations, today included.
 
-    A cosa serve: riconoscere un nuovo massimo (breakout). Esempio: [1, 3, 2] con n=2 → -, 3, 3.
+    What it is for: recognising a new high (breakout). Example: [1, 3, 2] with n=2 → -, 3, 3.
     """
-    return serie.rolling(n, min_periods=n).max()
+    return series.rolling(n, min_periods=n).max()
 
 
-def rolling_min(serie: pd.Series, n: int) -> pd.Series:
-    """Minimo delle ultime n osservazioni, oggi compreso.
+def rolling_min(series: pd.Series, n: int) -> pd.Series:
+    """Minimum of the last n observations, today included.
 
-    A cosa serve: un livello di uscita. Esempio: [3, 1, 2] con n=2 → -, 1, 1.
+    What it is for: an exit level. Example: [3, 1, 2] with n=2 → -, 1, 1.
     """
-    return serie.rolling(n, min_periods=n).min()
+    return series.rolling(n, min_periods=n).min()
 
 
-def roc(serie: pd.Series, n: int) -> pd.Series:
-    """Rate of change: variazione percentuale sugli ultimi n giorni, in frazione.
+def roc(series: pd.Series, n: int) -> pd.Series:
+    """Rate of change: percentage change over the last n days, as a fraction.
 
-    A cosa serve: misurare la forza recente (punteggio di uno screener). Esempio: 100 → 110 in n giorni = 0.10.
+    What it is for: measuring recent strength (score of a screener). Example: 100 → 110 in n days = 0.10.
     """
-    return serie / serie.shift(n) - 1
+    return series / series.shift(n) - 1
