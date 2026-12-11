@@ -43,6 +43,7 @@ PREDEFINITI: dict[str, dict[str, Any]] = {
     "walkforward": {"test_months": 6, "min_segments": 4, "min_trades_per_segment": 3, "min_pass_pct": 60},
     "montecarlo": {"n_runs": 1000, "seed": 12345, "max_dd_p95_pct": 30, "min_positive_pct": 70},
     "stress": {"multipliers": [1, 2, 3, 4, 5], "gate_multiplier": 2},
+    "selection": {"max_sleeve_corr": 0.6, "min_improvement_pct": 5, "min_trades_lock": 10},
 }
 
 # Valori predefiniti di risk.yaml per le chiavi aggiunte nella fase Strategia.
@@ -280,6 +281,12 @@ def validate_config(config: dict[str, Any]) -> list[str]:
         raise ConfigError("«stress.gate_multiplier» deve essere uno dei valori di «stress.multipliers».")
     if soglia != _numero(s["costs"]["cost_stress_multiplier"], "costs.cost_stress_multiplier"):
         raise ConfigError("«stress.gate_multiplier» deve coincidere con «costs.cost_stress_multiplier».")
+    sel = s["selection"]
+    if not -1 <= _numero(sel["max_sleeve_corr"], "selection.max_sleeve_corr") <= 1:
+        raise ConfigError("«selection.max_sleeve_corr» deve essere una correlazione tra -1 e 1.")
+    if _numero(sel["min_improvement_pct"], "selection.min_improvement_pct") < 0:
+        raise ConfigError("«selection.min_improvement_pct» non può essere negativo.")
+    _intero_positivo(sel["min_trades_lock"], "selection.min_trades_lock")
     if not isinstance(s["backtest"]["whole_shares"], bool):
         raise ConfigError("«backtest.whole_shares» deve essere true oppure false.")
     m = s["metrics"]

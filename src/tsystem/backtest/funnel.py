@@ -139,7 +139,29 @@ register_gate(Gate("G2", "test dei vicini", True, _g2))
 register_gate(Gate("G3", "costi raddoppiati", True, _g3))
 register_gate(Gate("G4", "walk-forward", True, _g4))
 register_gate(Gate("G5", "Monte Carlo", True, _g5))
-register_gate(Gate("G6", "finestra bloccata", True, _non_disponibile("si legge nei prompt 13.x, una volta")))
+def _g6(contesto: dict[str, Any]) -> dict[str, Any]:
+    """G6 finestra bloccata (prompt 13.2). NON legge mai la finestra bloccata.
+
+    Riporta soltanto l'esito di una lettura GIÀ registrata nel registro degli accessi (la lettura
+    si fa con scripts/run_satellite_search.py --step D, dopo il criterio e il consenso). Se nessuna
+    lettura è registrata, G6 resta «non disponibile»: altrimenti ogni esecuzione dell'imbuto
+    consumerebbe una lettura.
+    """
+    from tsystem.backtest.satellite_search import lock_outcome
+    testo = lock_outcome(contesto["cfg"], contesto["scheda"]["id"], contesto.get("radice"))
+    if testo is None or testo == "in corso":
+        return {"esito": "non disponibile", "valori": {}, "soglie": {},
+                "motivo": "nessuna lettura registrata della finestra bloccata (si legge una volta, nel 13.2)"}
+    if testo.startswith("superato"):
+        esito = "superato"
+    elif testo.startswith("non superato"):
+        esito = "non superato"
+    else:
+        esito = "non disponibile"  # «non decidibile»: resta in panchina
+    return {"esito": esito, "valori": {"lettura registrata": testo}, "soglie": {}, "motivo": testo}
+
+
+register_gate(Gate("G6", "finestra bloccata", True, _g6))
 
 
 # ---------- esecuzione ----------

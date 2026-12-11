@@ -179,6 +179,8 @@ def _satellite(**modifiche) -> dict:
     ([_satellite(params={**BASE_DIP, "entry_below": "dieci"})], "numero"),
     ([_satellite(enabled=True, state="candidata")], "accesa"),
     ([_satellite(id=f"s{i}", enabled=True, state="attiva") for i in range(4)], "max_sleeves"),
+    ([_satellite(bench="si")], "bench"),
+    ([_satellite(bench=True, enabled=True, state="attiva")], "panchina"),
 ])
 def test_registro_rifiuta_errori(cfg: dict, satelliti: list, messaggio: str) -> None:
     cfg["strategies"]["sleeves"] = satelliti
@@ -193,6 +195,12 @@ def test_registro_valido_e_strategia_spenta_senza_segnali(cfg: dict) -> None:
     dati = {"SPY": _df(PREZZI_DIP)}
     assert satelliti[0].signals(dati) == {}  # enabled: false → nessun segnale
     assert "SPY" in satelliti[0].signals(dati, force=True)
+
+
+def test_registro_ammette_panchina(cfg: dict) -> None:
+    cfg["strategies"]["sleeves"] = [_satellite(bench=True), _satellite(id="dip_qqq", bench=False)]
+    _, satelliti = load_strategies(cfg)
+    assert [s.info["bench"] for s in satelliti] == [True, False]
 
 
 def test_tipo_non_implementato_errore_chiaro() -> None:

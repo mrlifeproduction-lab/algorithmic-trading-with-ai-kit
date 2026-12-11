@@ -3,6 +3,7 @@
 Formato: una voce `core` (una sola) e una lista `sleeves`.
 Tipi ammessi: core, dip_buy, breakout, screener.
 Stati ammessi: candidata, attiva, in_osservazione, in_revisione, fuori.
+Campo facoltativo dei satelliti: bench (panchina, prompt 13.2), ammesso true solo con enabled: false.
 """
 from __future__ import annotations
 
@@ -69,6 +70,11 @@ def _valida_satellite(s: dict[str, Any], universo: set[str]) -> None:
             raise RegistryError(f"{ident}: manca il parametro obbligatorio «{nome}».")
         if not _numerico(params[nome]):
             raise RegistryError(f"{ident}: il parametro «{nome}» deve essere un numero, trovato {params[nome]!r}.")
+    if "bench" in s:
+        if not isinstance(s["bench"], bool):
+            raise RegistryError(f"{ident}: «bench» (panchina) deve essere true oppure false.")
+        if s["bench"] and s.get("enabled"):
+            raise RegistryError(f"{ident}: un satellite in panchina (bench: true) deve avere enabled: false.")
     if "stop_pct" in s and s["stop_pct"] is not None and not _numerico(s["stop_pct"]):
         raise RegistryError(f"{ident}: «stop_pct» deve essere un numero.")
 
