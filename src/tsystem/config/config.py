@@ -134,6 +134,29 @@ def _lista_ticker(valore: Any, nome: str) -> list[str]:
     return puliti
 
 
+def _valida_broker(s: dict[str, Any]) -> None:
+    """Valida la sezione broker (prompt 14.1): indirizzo del conto paper e tempi di rete.
+
+    La regola neutrale rispetto al broker è: l'indirizzo deve essere https e il suo nome di host
+    deve dichiararsi «paper». Il confronto esatto con l'indirizzo documentato lo fa l'adattatore.
+    """
+    br = _richiedi(s, "broker", "settings.yaml")
+    url = _richiedi(br, "paper_base_url", "broker")
+    if not isinstance(url, str) or not url.strip():
+        raise ConfigError("«broker.paper_base_url» è vuoto: indica l'indirizzo del conto paper.")
+    pulito = url.strip().rstrip("/")
+    if not pulito.startswith("https://"):
+        raise ConfigError("«broker.paper_base_url» deve iniziare con https://.")
+    host = pulito[len("https://"):].split("/")[0]
+    if "paper" not in host.lower():
+        raise ConfigError("«broker.paper_base_url» non è un indirizzo del conto paper: il sistema opera "
+                          "solo in paper trading.")
+    if "@" in pulito:
+        raise ConfigError("«broker.paper_base_url» non deve contenere credenziali.")
+    for nome in ("timeout_seconds", "retries", "retry_pause_seconds"):
+        _intero_positivo(_richiedi(br, nome, "broker"), f"broker.{nome}")
+
+
 def validate_config(config: dict[str, Any]) -> list[str]:
     """Valida la configurazione. Solleva ConfigError; restituisce l'elenco degli avvisi."""
     avvisi: list[str] = []
@@ -296,6 +319,7 @@ def validate_config(config: dict[str, Any]) -> list[str]:
         raise ConfigError("«reselect.seed» deve essere un intero non negativo.")
     if not 0 <= _numero(rs["min_beat_random_pct"], "reselect.min_beat_random_pct") <= 100:
         raise ConfigError("«reselect.min_beat_random_pct» deve essere una percentuale tra 0 e 100.")
+    _valida_broker(s)
     if not isinstance(s["backtest"]["whole_shares"], bool):
         raise ConfigError("«backtest.whole_shares» deve essere true oppure false.")
     m = s["metrics"]

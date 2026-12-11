@@ -97,6 +97,15 @@ CASI_ERRATI: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
     ("scelte casuali non intere", lambda c: c["settings"]["reselect"].update(random_draws=2.5)),
     ("seme negativo", lambda c: c["settings"]["reselect"].update(seed=-1)),
     ("battere il caso oltre 100", lambda c: c["settings"]["reselect"].update(min_beat_random_pct=120)),
+    ("broker senza sezione", lambda c: c["settings"].pop("broker")),
+    ("broker senza indirizzo", lambda c: c["settings"]["broker"].pop("paper_base_url")),
+    ("broker indirizzo non paper", lambda c: c["settings"]["broker"].update(
+        paper_base_url="https://altro-indirizzo.example")),
+    ("broker indirizzo non https", lambda c: c["settings"]["broker"].update(
+        paper_base_url="http://paper.example")),
+    ("broker timeout zero", lambda c: c["settings"]["broker"].update(timeout_seconds=0)),
+    ("broker tentativi non interi", lambda c: c["settings"]["broker"].update(retries=1.5)),
+    ("broker pausa negativa", lambda c: c["settings"]["broker"].update(retry_pause_seconds=-2)),
     ("periodi annui incoerenti", lambda c: c["settings"]["metrics"].update(periods_per_year=250)),
     ("tetto ticker oltre 100", lambda c: c["risk"].update(max_ticker_pct=120)),
     ("rischio per operazione zero", lambda c: c["risk"].update(max_risk_per_trade_pct=0)),

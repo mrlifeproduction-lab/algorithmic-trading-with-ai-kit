@@ -129,6 +129,15 @@ reselect:                      # test della ri-selezione trimestrale (prompt 13.
 risk:
   config_file: config/risk.yaml
 
+broker:                        # collegamento al broker (prompt 14.1): SOLO conto paper
+  # Fonte: documentazione ufficiale Alpaca (docs.alpaca.markets, pagine «Authentication» e definizioni
+  # OpenAPI della Trading API), consultata l'11/12/2026. Va riverificata alla data di uso.
+  # L'indirizzo è quello del conto SIMULATO (paper). Il codice rifiuta qualsiasi altro indirizzo.
+  paper_base_url: https://paper-api.alpaca.markets
+  timeout_seconds: 15          # attesa massima di una risposta, in secondi (esempio)
+  retries: 2                   # tentativi in più per le sole LETTURE e gli annullamenti; mai per un invio ordine
+  retry_pause_seconds: 2       # pausa tra un tentativo e l'altro, in secondi (esempio)
+
 execution:
   market_timezone: America/New_York
   evening_after_close_minutes: 45   # minuti dalla CHIUSURA del mercato dopo cui gira il ciclo serale (esempio)
