@@ -44,6 +44,8 @@ PREDEFINITI: dict[str, dict[str, Any]] = {
     "montecarlo": {"n_runs": 1000, "seed": 12345, "max_dd_p95_pct": 30, "min_positive_pct": 70},
     "stress": {"multipliers": [1, 2, 3, 4, 5], "gate_multiplier": 2},
     "selection": {"max_sleeve_corr": 0.6, "min_improvement_pct": 5, "min_trades_lock": 10},
+    "reselect": {"interval_months": 3, "min_history_months": 24, "random_draws": 200, "seed": 12345,
+                 "min_beat_random_pct": 60},
 }
 
 # Valori predefiniti di risk.yaml per le chiavi aggiunte nella fase Strategia.
@@ -287,6 +289,13 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     if _numero(sel["min_improvement_pct"], "selection.min_improvement_pct") < 0:
         raise ConfigError("«selection.min_improvement_pct» non può essere negativo.")
     _intero_positivo(sel["min_trades_lock"], "selection.min_trades_lock")
+    rs = s["reselect"]
+    for nome in ("interval_months", "min_history_months", "random_draws"):
+        _intero_positivo(rs[nome], f"reselect.{nome}")
+    if isinstance(rs["seed"], bool) or not isinstance(rs["seed"], int) or rs["seed"] < 0:
+        raise ConfigError("«reselect.seed» deve essere un intero non negativo.")
+    if not 0 <= _numero(rs["min_beat_random_pct"], "reselect.min_beat_random_pct") <= 100:
+        raise ConfigError("«reselect.min_beat_random_pct» deve essere una percentuale tra 0 e 100.")
     if not isinstance(s["backtest"]["whole_shares"], bool):
         raise ConfigError("«backtest.whole_shares» deve essere true oppure false.")
     m = s["metrics"]

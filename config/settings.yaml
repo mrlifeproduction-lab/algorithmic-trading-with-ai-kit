@@ -119,6 +119,13 @@ selection:                     # ricerca dei satelliti (prompt 13.2): valori ESE
   min_improvement_pct: 5       # miglioramento minimo, relativo, del rendimento/drawdown del conto
   min_trades_lock: 10          # trade minimi nella finestra bloccata perché l'esito sia decidibile
 
+reselect:                      # test della ri-selezione trimestrale (prompt 13.4): valori ESEMPIO decisi in anticipo
+  interval_months: 3           # ogni quanti mesi si rifà la scelta dei satelliti
+  min_history_months: 24       # storia minima prima della prima scelta
+  random_draws: 200            # scelte casuali di confronto
+  seed: 12345                  # seme fisso: stesso seme, stessa distribuzione
+  min_beat_random_pct: 60      # il metodo deve battere almeno questa % delle scelte casuali
+
 risk:
   config_file: config/risk.yaml
 
