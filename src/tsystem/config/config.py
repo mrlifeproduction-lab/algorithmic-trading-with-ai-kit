@@ -320,6 +320,12 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     if not 0 <= _numero(rs["min_beat_random_pct"], "reselect.min_beat_random_pct") <= 100:
         raise ConfigError("«reselect.min_beat_random_pct» deve essere una percentuale tra 0 e 100.")
     _valida_broker(s)
+    ex = _richiedi(s, "execution", "settings.yaml")
+    percorso_stato = _richiedi(ex, "state_path", "execution")
+    if not isinstance(percorso_stato, str) or not percorso_stato.strip() or Path(percorso_stato).is_absolute():
+        raise ConfigError("«execution.state_path» deve essere un percorso relativo alla cartella del progetto.")
+    if not 0 <= _numero(_richiedi(ex, "cash_buffer_pct", "execution"), "execution.cash_buffer_pct") < 100:
+        raise ConfigError("«execution.cash_buffer_pct» deve essere una percentuale tra 0 e 100 (escluso).")
     if not isinstance(s["backtest"]["whole_shares"], bool):
         raise ConfigError("«backtest.whole_shares» deve essere true oppure false.")
     m = s["metrics"]

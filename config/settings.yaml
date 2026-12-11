@@ -142,6 +142,9 @@ execution:
   market_timezone: America/New_York
   evening_after_close_minutes: 45   # minuti dalla CHIUSURA del mercato dopo cui gira il ciclo serale (esempio)
   morning_after_open_minutes: 5     # minuti dall'APERTURA dopo cui gira il controllo mattutino (esempio)
+  state_path: state/state.json      # file di stato: posizioni, stop, ordini in coda (prompt 14.2)
+  cash_buffer_pct: 2                # quota del conto lasciata libera per la differenza tra ultima chiusura e apertura (esempio)
+  # Il valore minimo di un ordine è sizing.min_order_value: non si duplica qui.
   # Gli orari si contano dalla chiusura e dall'apertura reali della seduta, non da un'ora fissa:
   # le mezze giornate e l'ora legale cambierebbero il momento giusto. Il prompt 15.1 usa queste chiavi.
 

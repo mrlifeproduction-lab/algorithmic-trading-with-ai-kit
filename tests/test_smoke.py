@@ -97,6 +97,11 @@ CASI_ERRATI: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
     ("scelte casuali non intere", lambda c: c["settings"]["reselect"].update(random_draws=2.5)),
     ("seme negativo", lambda c: c["settings"]["reselect"].update(seed=-1)),
     ("battere il caso oltre 100", lambda c: c["settings"]["reselect"].update(min_beat_random_pct=120)),
+    ("riserva di liquidita negativa", lambda c: c["settings"]["execution"].update(cash_buffer_pct=-1)),
+    ("riserva di liquidita 100", lambda c: c["settings"]["execution"].update(cash_buffer_pct=100)),
+    ("riserva di liquidita testo", lambda c: c["settings"]["execution"].update(cash_buffer_pct="2")),
+    ("stato senza percorso", lambda c: c["settings"]["execution"].pop("state_path")),
+    ("stato con percorso assoluto", lambda c: c["settings"]["execution"].update(state_path="/tmp/s.json")),
     ("broker senza sezione", lambda c: c["settings"].pop("broker")),
     ("broker senza indirizzo", lambda c: c["settings"]["broker"].pop("paper_base_url")),
     ("broker indirizzo non paper", lambda c: c["settings"]["broker"].update(
