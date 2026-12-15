@@ -37,6 +37,7 @@ from tsystem.execution.pipeline import DataNotFresh
 from tsystem.execution.reconcile import explain, reconcile
 from tsystem.monitoring import events
 from tsystem.portfolio.allocation import EmptyAccount, SignalFunctions
+from tsystem.risk import killswitch
 
 DataSource = Callable[[date], dict[str, pd.DataFrame]]
 EXIT_OK, EXIT_BLOCKED, EXIT_ERROR = 0, 2, 3
@@ -138,8 +139,9 @@ def _count(state: dict[str, Any], key: str, reset: bool = False) -> int:
 
 
 def _finish_blocked(result: RunResult, state: dict[str, Any] | None, state_path: Path, dry_run: bool,
-                    counter: str | None = "consecutive_blocks") -> RunResult:
-    """Common exit for a block: counter in the state (if real run), nothing else is changed."""
+                    counter: str | None = "consecutive_blocks", cfg: dict[str, Any] | None = None,
+                    root: Path | None = None) -> RunResult:
+    """Common exit for a block: counter in the state (if real run); too many blocks in a row → automatic pause."""
     if state is not None and counter and not dry_run:
         n = _count(state, counter)
         result.details["consecutive_" + counter.split("_", 1)[1]] = n
@@ -147,6 +149,8 @@ def _finish_blocked(result: RunResult, state: dict[str, Any] | None, state_path:
             st.save_state(state, state_path)
         except (OSError, st.StateError):
             pass
+        if cfg is not None:
+            killswitch.pause_if_too_many_blocks(state, cfg, root)
     return result
 
 
@@ -177,6 +181,8 @@ def run_evening(cfg: dict[str, Any], broker: Broker, now: datetime | None = None
                                  signal_functions, sleep)
     except BrokerAuthError as exc:
         events.emit("CRITICAL", "BROKER_AUTH", f"broker keys refused: {exc}")
+        if not dry_run:
+            killswitch.pause("broker keys refused", "automatic", {"where": "evening cycle"}, root, now)
         result = _finish_blocked(RunResult(EXIT_BLOCKED, "blocked", "broker keys refused", "evening"), state,
                                  paths["state"], dry_run)
     except Exception as exc:  # noqa: BLE001 - any unexpected error: no further orders, exit 3
@@ -187,6 +193,7 @@ def run_evening(cfg: dict[str, Any], broker: Broker, now: datetime | None = None
             if not dry_run:
                 _count(fresh, "consecutive_errors")
                 st.save_state(fresh, paths["state"])
+                killswitch.pause_if_too_many_blocks(fresh, cfg, root)
         except Exception:  # noqa: BLE001 - the state is not touched if it cannot be read
             pass
     finally:
@@ -213,9 +220,9 @@ def _evening(cfg: dict[str, Any], real_broker: Broker, now: datetime, dry_run: b
     state = st.copy_state(stored) if dry_run else stored
 
     # 1) BLOCK
-    paused = paths["pause"].exists()
+    paused = killswitch.is_paused(root)
     events.emit("WARNING" if paused else "INFO", "EVE_01_BLOCK",
-                "pause file present: only exits are allowed" if paused else "no pause file")
+                "pause active: only exits are allowed" if paused else "no pause")
 
     # 2) CALENDAR: the last CLOSED session, in the time zone of the market
     found = last_closed_session(cfg, broker, now)
@@ -246,7 +253,7 @@ def _evening(cfg: dict[str, Any], real_broker: Broker, now: datetime, dry_run: b
     def blocked(code: str, message: str, text: str) -> tuple[RunResult, dict[str, Any]]:
         events.emit("CRITICAL", code, message)
         return _finish_blocked(RunResult(EXIT_BLOCKED, "blocked", text, "evening", str(session)), state,
-                               paths["state"], dry_run), state
+                               paths["state"], dry_run, cfg=cfg, root=root), state
 
     # 3) RECONCILIATION (14.3)
     report = reconcile(state, broker, cfg, session)
@@ -288,6 +295,10 @@ def _evening(cfg: dict[str, Any], real_broker: Broker, now: datetime, dry_run: b
         events.emit("INFO", "EVE_08_WEIGHTS", "target weights computed", {"approved": weights.approved})
         events.emit("INFO" if weights.decision in ("ok", "reduced") else "WARNING", "EVE_09_RISK",
                     f"risk level: {weights.decision}", {"reasons": weights.reasons})
+        if weights.decision == "pause" and not dry_run:
+            killswitch.pause("risk level in pause: " + "; ".join(f"{c}: {t}" for c, t in weights.reasons),
+                             "automatic", {"metrics": weights.metrics}, root, now)
+            paused = True
 
     # 10) ORDERS
     planned = list(plan.plan.orders) if plan is not None and plan.plan is not None else []
@@ -399,9 +410,11 @@ def run_morning(cfg: dict[str, Any], broker: Broker, now: datetime | None = None
                     "stale lock: a cycle may have stopped halfway; check, then use scripts/clear_lock.py")
         return RunResult(EXIT_BLOCKED, "blocked", "stale lock", "morning")
     try:
-        result = _morning(cfg, broker, now, dry_run, force, paths)
+        result = _morning(cfg, broker, now, dry_run, force, paths, root)
     except BrokerAuthError as exc:
         events.emit("CRITICAL", "BROKER_AUTH", f"broker keys refused: {exc}")
+        if not dry_run:
+            killswitch.pause("broker keys refused", "automatic", {"where": "morning check"}, root, now)
         result = RunResult(EXIT_BLOCKED, "blocked", "broker keys refused", "morning")
     except Exception as exc:  # noqa: BLE001
         events.emit("CRITICAL", "MORNING_ERROR", f"unexpected error: {type(exc).__name__}: {exc}")
@@ -417,7 +430,7 @@ def run_morning(cfg: dict[str, Any], broker: Broker, now: datetime | None = None
 
 
 def _morning(cfg: dict[str, Any], real_broker: Broker, now: datetime, dry_run: bool, force: bool,
-             paths: dict[str, Path]) -> RunResult:
+             paths: dict[str, Path], root: Path) -> RunResult:
     ex = cfg["settings"]["execution"]
     broker: Broker = DryRunBroker(real_broker) if dry_run else real_broker
     try:
@@ -476,6 +489,8 @@ def _morning(cfg: dict[str, Any], real_broker: Broker, now: datetime, dry_run: b
     state["last_morning_check"] = today.isoformat()
     if not dry_run:
         st.save_state(state, paths["state"])
+        if blocked:
+            killswitch.pause_if_too_many_blocks(state, cfg, root)
 
     # 7) summary
     events.emit("CRITICAL" if blocked else "INFO", "MOR_05_SUMMARY",
