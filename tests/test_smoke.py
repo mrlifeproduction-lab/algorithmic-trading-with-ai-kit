@@ -143,6 +143,11 @@ BAD_CASES: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
     ("scheduler poll above 60", lambda c: c["settings"]["scheduler"].update(poll_minutes=90)),
     ("scheduler non-integer tick", lambda c: c["settings"]["scheduler"].update(tick_minutes=7.5)),
     ("scheduler poll not dividing 60", lambda c: c["settings"]["scheduler"].update(poll_minutes=25, tick_minutes=50)),
+    ("compare without section", lambda c: c["settings"].pop("compare")),
+    ("compare zero fill threshold", lambda c: c["settings"]["compare"].update(max_fill_bps=0)),
+    ("compare unmatched above 100", lambda c: c["settings"]["compare"].update(max_unmatched_pct=150)),
+    ("compare negative gap", lambda c: c["settings"]["compare"].update(max_gap_pct=-1)),
+    ("compare non-integer sessions", lambda c: c["settings"]["compare"].update(min_tracking_sessions=2.5)),
     ("scheduler tick below poll", lambda c: c["settings"]["scheduler"].update(poll_minutes=15, tick_minutes=10)),
 ]
 

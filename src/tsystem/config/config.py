@@ -159,6 +159,16 @@ def _validate_scheduler(sc: dict[str, Any], poll_limit: int = 60) -> None:
         raise ConfigError("«scheduler.tick_minutes» cannot be smaller than «scheduler.poll_minutes».")
 
 
+def _validate_compare(c: dict[str, Any]) -> None:
+    """The «compare» section (prompt 16.2): thresholds of the paper-against-backtest comparison."""
+    for name in ("max_fill_bps", "max_unmatched_pct", "max_gap_pct"):
+        if _number(_require(c, name, "compare"), f"compare.{name}") <= 0:
+            raise ConfigError(f"«compare.{name}» must be greater than zero.")
+    if _number(c["max_unmatched_pct"], "compare.max_unmatched_pct") > 100:
+        raise ConfigError("«compare.max_unmatched_pct» cannot exceed 100.")
+    _positive_int(_require(c, "min_tracking_sessions", "compare"), "compare.min_tracking_sessions")
+
+
 def _positive_int(value: Any, name: str) -> int:
     """Checks that the value is an integer greater than zero."""
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -385,6 +395,7 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     _validate_execution_times(ex)
     _validate_alerts(_require(s, "alerts", "settings"))
     _validate_scheduler(_require(s, "scheduler", "settings"))
+    _validate_compare(_require(s, "compare", "settings"))
     if not isinstance(s["backtest"]["whole_shares"], bool):
         raise ConfigError("«backtest.whole_shares» must be true or false.")
     m = s["metrics"]

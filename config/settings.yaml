@@ -182,3 +182,9 @@ alerts:
 scheduler:
   poll_minutes: 15             # how often the scheduler calls the scripts; they decide if it is the right moment (example)
   tick_minutes: 30             # minimum distance between two in-session checks (example)
+
+compare:                       # paper against backtest (prompt 16.2): thresholds written BEFORE seeing results (EXAMPLES)
+  max_fill_bps: 15             # price difference per trade above which the comparison is «to watch», in basis points
+  max_unmatched_pct: 10        # trades without a counterpart, in % of all trades compared
+  max_gap_pct: 2               # cumulative return gap paper - backtest, in percentage points
+  min_tracking_sessions: 20    # below this number of daily differences the tracking error is not computed
