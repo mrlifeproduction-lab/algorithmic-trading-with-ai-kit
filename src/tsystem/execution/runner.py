@@ -332,7 +332,9 @@ def _evening(cfg: dict[str, Any], real_broker: Broker, now: datetime, dry_run: b
 
 
 # ----------------------------------------------------------------------------- morning
-def _apply_order_outcomes(state: dict[str, Any], broker: Broker, today: date) -> tuple[list[OrderStatus], list[str]]:
+def _apply_order_outcomes(state: dict[str, Any], broker: Broker, today: date,
+                          executed: list[tuple[dict[str, Any], OrderStatus]] | None = None
+                          ) -> tuple[list[OrderStatus], list[str]]:
     """Asks the broker about every order still queued and updates the state with REAL quantities and prices.
 
     Returns (entries filled even in part, warnings).
@@ -350,6 +352,8 @@ def _apply_order_outcomes(state: dict[str, Any], broker: Broker, today: date) ->
         pos = st.find_position(state, comp, ticker)
         kind = (entry["side"], entry["order_type"])
         if found.status in FINAL_ENTRY_STATES and found.qty_filled > 0:
+            if executed is not None:   # prompt 16.1: every confirmed execution goes to the journal
+                executed.append((dict(entry), found))
             if kind == ("buy", "open") and pos is not None and pos["status"] == "entering":
                 pos.update(shares=int(found.qty_filled), entry_price=found.avg_fill_price, status="open",
                            entry_date=today.isoformat())
@@ -389,6 +393,36 @@ def _apply_order_outcomes(state: dict[str, Any], broker: Broker, today: date) ->
             warnings.append(f"{comp}/{ticker}: order {entry['client_order_id']} {found.status}"
                             + (f" ({found.reason})" if found.reason else ""))
     return fills, warnings
+
+
+_KINDS = {("buy", "open"): "entry", ("sell", "open"): "exit", ("sell", "stop"): "stop"}
+
+
+def _record_registers(cfg: dict[str, Any], root: Path, state: dict[str, Any], account: Any, today: date,
+                      executed: list[tuple[dict[str, Any], OrderStatus]], blocked: bool) -> None:
+    """Writes journal rows, the snapshot of the day and the dashboard. NON blocking: a failure is a WARNING."""
+    from tsystem.monitoring import dashboard, journal, snapshots
+    try:
+        for entry, found in executed:
+            kind = _KINDS.get((entry["side"], entry["order_type"]))
+            if kind is None:
+                continue
+            journal.append_fill(root, session_date=today, signal_date=entry.get("decision_date"),
+                                component=entry["component"], ticker=entry["ticker"], side=entry["side"],
+                                qty=int(found.qty_filled), fill_price=float(found.avg_fill_price),
+                                ref_price=journal.reference_close(root, entry["ticker"], entry.get("decision_date")),
+                                client_order_id=entry["client_order_id"], kind=kind)
+        status = "blocked" if blocked else ("paused" if killswitch.is_paused(root) else "ok")
+        queued = sum(1 for o in state["pending_orders"] if o.get("decision_date") == today.isoformat())
+        snapshots.append_snapshot(root, day=today, equity=float(account.equity), cash=float(account.cash),
+                                  positions_count=len(state["positions"]), max_equity=float(state["max_equity"]),
+                                  status=status, orders_queued=queued, orders_filled=len(executed))
+    except Exception as exc:  # noqa: BLE001
+        events.emit("WARNING", "MOR_REGISTERS", f"journal or snapshot not written: {type(exc).__name__}: {exc}")
+    try:
+        dashboard.build_dashboard(cfg, root)
+    except Exception as exc:  # noqa: BLE001
+        events.emit("WARNING", "MOR_DASHBOARD", f"dashboard not built: {type(exc).__name__}: {exc}")
 
 
 def run_morning(cfg: dict[str, Any], broker: Broker, now: datetime | None = None, dry_run: bool = False,
@@ -456,7 +490,8 @@ def _morning(cfg: dict[str, Any], real_broker: Broker, now: datetime, dry_run: b
     state_path = None if dry_run else paths["state"]
 
     # 1-3) executions, real prices, exits, triggered stops
-    fills, warnings = _apply_order_outcomes(state, broker, today)
+    executed: list[tuple[dict[str, Any], OrderStatus]] = []
+    fills, warnings = _apply_order_outcomes(state, broker, today, executed)
     for w in warnings:
         events.emit("WARNING", "MOR_02_EXECUTIONS", w)
     events.emit("INFO", "MOR_02_EXECUTIONS", f"{len(fills)} entries confirmed")
@@ -491,6 +526,10 @@ def _morning(cfg: dict[str, Any], real_broker: Broker, now: datetime, dry_run: b
         st.save_state(state, paths["state"])
         if blocked:
             killswitch.pause_if_too_many_blocks(state, cfg, root)
+
+    # 6b) journal, snapshot and dashboard (prompt 16.1): nothing real is written in dry-run; a failure never blocks
+    if not dry_run:
+        _record_registers(cfg, root, state, account, today, executed, blocked)
 
     # 7) summary
     events.emit("CRITICAL" if blocked else "INFO", "MOR_05_SUMMARY",
