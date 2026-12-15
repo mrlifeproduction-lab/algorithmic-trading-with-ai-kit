@@ -1,8 +1,9 @@
 """Light check during the session (prompt 15.2): daily loss, drawdown, presence of the stops. It never opens positions.
 
-Usage:  python scripts/tick.py [--dry-run] [--example]
+Usage:  python scripts/tick.py [--dry-run] [--example] [--if-due]
 
-Run it every few minutes while the market is open (the scheduler comes in prompt 15.4). It writes
+Run it every few minutes while the market is open (the scheduler of prompt 15.4 calls it with --if-due:
+it acts only if the market is open and the last tick is older than scheduler.tick_minutes; otherwise «not due»). It writes
 state/heartbeat.json, and may only: warn, switch the pause on, place a missing STOP again.
 --dry-run: nothing is placed and the real state and heartbeat are not written.
 --example: SYNTHETIC data and fake broker in a temporary folder (no keys, no network): a position lost its stop.
@@ -23,10 +24,11 @@ from tsystem.config.config import ConfigError, load_config, validate_config  # n
 from tsystem.execution import state as st  # noqa: E402
 from tsystem.execution.alpaca_adapter import AlpacaPaperBroker  # noqa: E402
 from tsystem.execution.broker_base import BrokerError, MarketClock  # noqa: E402
+from tsystem.execution.due import gate, log_scheduler  # noqa: E402
 from tsystem.execution.fake_broker import FakeBroker  # noqa: E402
 from tsystem.execution.runner import session_time  # noqa: E402
 from tsystem.execution.tick import TickResult, run_tick  # noqa: E402
-from tsystem.monitoring import events  # noqa: E402
+from tsystem.monitoring import alerts, events  # noqa: E402
 
 
 def show(result: TickResult) -> int:
@@ -71,6 +73,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Light check during the session")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--example", action="store_true")
+    parser.add_argument("--if-due", action="store_true", help="act only if the market is open and the last tick is old enough")
     args = parser.parse_args()
     try:
         cfg = load_config(ROOT)
@@ -84,8 +87,23 @@ def main() -> int:
         broker = AlpacaPaperBroker.from_environment(cfg, ROOT)
     except BrokerError as exc:
         print(f"Broker not available: {exc}")
+        if args.if_due:
+            log_scheduler(ROOT, "tick.py", "error: broker not available")
         return 2
-    return show(run_tick(cfg, broker, dry_run=args.dry_run, root=ROOT))
+    alerts.install(cfg, ROOT, send_alerts=not args.dry_run)
+    if args.if_due:
+        try:
+            if not gate("tick", "tick.py", cfg, broker, datetime.now(timezone.utc), ROOT).due:
+                return 0
+        except BrokerError as exc:
+            print(f"Broker not available: {exc}")
+            log_scheduler(ROOT, "tick.py", "error: broker not available")
+            return 2
+    result = run_tick(cfg, broker, dry_run=args.dry_run, root=ROOT)
+    code = show(result)
+    if args.if_due:
+        log_scheduler(ROOT, "tick.py", f"{result.status} (code {code})")
+    return code
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
 Run:   python scripts/health_check.py            (problems are printed and, if serious, sent as alerts)
        python scripts/health_check.py --summary  (also sends the daily summary)
+       python scripts/health_check.py --if-due   (for the scheduler: always due; writes logs/scheduler.log)
 Exit code: 0 no serious problem; 2 at least one serious problem (CRITICAL); 3 the check could not run.
 The calendar is the one of the paper broker when the keys are present; otherwise only weekdays are known and
 the output says so (a holiday could look like a missing cycle).
@@ -18,6 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from tsystem.config.config import ConfigError, load_config, validate_config  # noqa: E402
 from tsystem.execution.alpaca_adapter import AlpacaPaperBroker  # noqa: E402
 from tsystem.execution.broker_base import BrokerError  # noqa: E402
+from tsystem.execution.due import log_scheduler  # noqa: E402
 from tsystem.monitoring import alerts, events  # noqa: E402
 from tsystem.monitoring.health import check_health, has_serious  # noqa: E402
 
@@ -25,6 +27,7 @@ from tsystem.monitoring.health import check_health, has_serious  # noqa: E402
 def main() -> int:
     parser = argparse.ArgumentParser(description="Health check of the trading system (read only).")
     parser.add_argument("--summary", action="store_true", help="also send the daily summary")
+    parser.add_argument("--if-due", action="store_true", help="for the scheduler: the health check is always due")
     args = parser.parse_args()
     try:
         cfg = load_config(ROOT)
@@ -55,7 +58,10 @@ def main() -> int:
                 change = None
         outcome = manager.send_daily_summary(change)
         print(f"Daily summary: {'sent' if outcome.sent else 'not sent'} ({outcome.detail})")
-    return 2 if has_serious(problems) else 0
+    code = 2 if has_serious(problems) else 0
+    if args.if_due:
+        log_scheduler(ROOT, "health_check.py", f"{len(problems)} problems, serious: {has_serious(problems)} (code {code})")
+    return code
 
 
 if __name__ == "__main__":

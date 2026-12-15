@@ -147,6 +147,18 @@ def _validate_alerts(a: dict[str, Any]) -> None:
         _positive_int(_require(a, name, "alerts"), f"alerts.{name}")
 
 
+def _validate_scheduler(sc: dict[str, Any], poll_limit: int = 60) -> None:
+    """The «scheduler» section (prompt 15.4): call frequency and distance between two in-session checks."""
+    poll = _positive_int(_require(sc, "poll_minutes", "scheduler"), "scheduler.poll_minutes")
+    tick = _positive_int(_require(sc, "tick_minutes", "scheduler"), "scheduler.tick_minutes")
+    if poll > poll_limit:
+        raise ConfigError(f"«scheduler.poll_minutes» cannot exceed {poll_limit}: the cycles would be missed.")
+    if 60 % poll != 0:
+        raise ConfigError("«scheduler.poll_minutes» must divide 60 (5, 10, 15, 20, 30, 60): the calls must be evenly spaced.")
+    if tick < poll:
+        raise ConfigError("«scheduler.tick_minutes» cannot be smaller than «scheduler.poll_minutes».")
+
+
 def _positive_int(value: Any, name: str) -> int:
     """Checks that the value is an integer greater than zero."""
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -372,6 +384,7 @@ def validate_config(config: dict[str, Any]) -> list[str]:
         raise ConfigError("«execution.cash_buffer_pct» must be a percentage between 0 and 100 (excluded).")
     _validate_execution_times(ex)
     _validate_alerts(_require(s, "alerts", "settings"))
+    _validate_scheduler(_require(s, "scheduler", "settings"))
     if not isinstance(s["backtest"]["whole_shares"], bool):
         raise ConfigError("«backtest.whole_shares» must be true or false.")
     m = s["metrics"]

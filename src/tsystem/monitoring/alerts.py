@@ -236,13 +236,15 @@ class AlertManager:
 
 
 def install(cfg: dict[str, Any], root: Path, post: Post | None = None,
-            clock: Callable[[], datetime] | None = None) -> AlertManager:
-    """Starts the system log and registers the log handler and the alerts handler. Call it once at program start."""
+            clock: Callable[[], datetime] | None = None, send_alerts: bool = True) -> AlertManager:
+    """Starts the system log and registers the log handler and the alerts handler. Call it once at program start.
+    With send_alerts=False (dry-run) the log is active but no message is sent."""
     events.configure(root)
     syslog.setup_logging(cfg, root)
     events.register_handler(syslog.log_event)
     manager = AlertManager(cfg, root, post=post, clock=clock)
-    events.register_handler(manager.handle)
+    if send_alerts:
+        events.register_handler(manager.handle)
     return manager
 
 

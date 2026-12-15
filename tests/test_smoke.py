@@ -138,6 +138,12 @@ BAD_CASES: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
     ("alerts non-integer daily limit", lambda c: c["settings"]["alerts"].update(max_per_day=2.5)),
     ("alerts missing log days", lambda c: c["settings"]["alerts"].pop("log_days")),
     ("alerts empty chat field", lambda c: c["settings"]["alerts"].update(chat_field=" ")),
+    ("scheduler without section", lambda c: c["settings"].pop("scheduler")),
+    ("scheduler zero poll", lambda c: c["settings"]["scheduler"].update(poll_minutes=0)),
+    ("scheduler poll above 60", lambda c: c["settings"]["scheduler"].update(poll_minutes=90)),
+    ("scheduler non-integer tick", lambda c: c["settings"]["scheduler"].update(tick_minutes=7.5)),
+    ("scheduler poll not dividing 60", lambda c: c["settings"]["scheduler"].update(poll_minutes=25, tick_minutes=50)),
+    ("scheduler tick below poll", lambda c: c["settings"]["scheduler"].update(poll_minutes=15, tick_minutes=10)),
 ]
 
 

@@ -178,3 +178,7 @@ alerts:
   heartbeat_max_minutes: 45    # tick older than this during the session = problem
   cycle_grace_minutes: 60      # tolerance before a missing cycle is reported (example)
   min_disk_mb: 500             # free disk below this = serious problem
+
+scheduler:
+  poll_minutes: 15             # how often the scheduler calls the scripts; they decide if it is the right moment (example)
+  tick_minutes: 30             # minimum distance between two in-session checks (example)
