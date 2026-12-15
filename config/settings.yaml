@@ -156,5 +156,25 @@ execution:
   # half days and daylight saving time would change the right moment. Prompt 15.1 uses these keys.
 
 alerts:
-  enabled: false               # alerts are switched on in chapter 15
+  enabled: true                # with the keys missing nothing is sent: the event stays in the log (prompt 15.3)
   channel: messaging
+  system_name: "TSYSTEM paper" # first words of every message
+  # The messaging service lives HERE, not in the code. Example: the Bot API of a chat service. Documented
+  # (core.telegram.org/bots/api): POST to https://api.telegram.org/bot<token>/sendMessage with the JSON
+  # fields chat_id and text, answer in JSON with the boolean «ok»; text up to 4096 characters;
+  # about 1 message per second to the same chat. {token} is replaced at sending time and never logged.
+  service_url: "https://api.telegram.org/bot{token}/sendMessage"
+  token_variable: ALERT_BOT_TOKEN
+  chat_variable: ALERT_CHAT_ID
+  chat_field: chat_id
+  text_field: text
+  max_text_length: 4096
+  timeout_seconds: 10
+  retry_pause_seconds: 2       # pause before the ONE retry
+  dedupe_minutes: 60           # same warning (same code): at most once in this time
+  critical_repeat_minutes: 30  # same CRITICAL: at most once in this time
+  max_per_day: 40              # after this a single «too many alerts» message
+  log_days: 30                 # days of system.log kept
+  heartbeat_max_minutes: 45    # tick older than this during the session = problem
+  cycle_grace_minutes: 60      # tolerance before a missing cycle is reported (example)
+  min_disk_mb: 500             # free disk below this = serious problem

@@ -131,6 +131,22 @@ def _validate_execution_times(ex: dict[str, Any]) -> None:
         _positive_int(_require(ex, name, "execution"), f"execution.{name}")
 
 
+def _validate_alerts(a: dict[str, Any]) -> None:
+    """The «alerts» section (prompt 15.3): messaging service, limits and thresholds."""
+    if not isinstance(_require(a, "enabled", "alerts"), bool):
+        raise ConfigError("«alerts.enabled» must be true or false.")
+    url = str(_require(a, "service_url", "alerts"))
+    if not url.startswith("https://") or "{token}" not in url:
+        raise ConfigError("«alerts.service_url» must start with https:// and contain {token}.")
+    for name in ("system_name", "token_variable", "chat_variable", "chat_field", "text_field"):
+        if not isinstance(_require(a, name, "alerts"), str) or not a[name].strip():
+            raise ConfigError(f"«alerts.{name}» must be a non-empty text.")
+    for name in ("max_text_length", "timeout_seconds", "retry_pause_seconds", "dedupe_minutes",
+                 "critical_repeat_minutes", "max_per_day", "log_days", "heartbeat_max_minutes",
+                 "cycle_grace_minutes", "min_disk_mb"):
+        _positive_int(_require(a, name, "alerts"), f"alerts.{name}")
+
+
 def _positive_int(value: Any, name: str) -> int:
     """Checks that the value is an integer greater than zero."""
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -355,6 +371,7 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     if not 0 <= _number(_require(ex, "cash_buffer_pct", "execution"), "execution.cash_buffer_pct") < 100:
         raise ConfigError("«execution.cash_buffer_pct» must be a percentage between 0 and 100 (excluded).")
     _validate_execution_times(ex)
+    _validate_alerts(_require(s, "alerts", "settings"))
     if not isinstance(s["backtest"]["whole_shares"], bool):
         raise ConfigError("«backtest.whole_shares» must be true or false.")
     m = s["metrics"]

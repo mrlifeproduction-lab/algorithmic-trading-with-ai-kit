@@ -130,6 +130,14 @@ BAD_CASES: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
     ("negative ratio", lambda c: c["settings"]["asset_study"].update(min_ratio=-1)),
     ("correlation above 1", lambda c: c["settings"]["asset_study"].update(defensive_max_corr=1.5)),
     ("malformed data end", lambda c: c["settings"]["data"].update(end="yesterday")),
+    ("alerts without section", lambda c: c["settings"].pop("alerts")),
+    ("alerts enabled not boolean", lambda c: c["settings"]["alerts"].update(enabled="yes")),
+    ("alerts url not https", lambda c: c["settings"]["alerts"].update(service_url="http://x.example/{token}")),
+    ("alerts url without token", lambda c: c["settings"]["alerts"].update(service_url="https://x.example/send")),
+    ("alerts zero timeout", lambda c: c["settings"]["alerts"].update(timeout_seconds=0)),
+    ("alerts non-integer daily limit", lambda c: c["settings"]["alerts"].update(max_per_day=2.5)),
+    ("alerts missing log days", lambda c: c["settings"]["alerts"].pop("log_days")),
+    ("alerts empty chat field", lambda c: c["settings"]["alerts"].update(chat_field=" ")),
 ]
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,6 +54,17 @@ def _secrets() -> list[str]:
     return sorted({v for v in values if len(v) >= MIN_SECRET_LENGTH}, key=len, reverse=True)
 
 
+# Filter for credentials inside addresses (prompt 15.3): «https://user:password@host» and the «/bot<token>/» form of
+# the messaging service. They are removed even when the value is not in the environment.
+_URL_CREDENTIALS = re.compile(r"(https?://)[^/\s:@]+:[^/\s@]+@")
+_URL_BOT_TOKEN = re.compile(r"/bot[0-9]+:[A-Za-z0-9_-]+")
+
+
+def scrub_text(text: str) -> str:
+    """Removes credentials written inside web addresses."""
+    return _URL_BOT_TOKEN.sub("/bot***", _URL_CREDENTIALS.sub(r"\1***@", text))
+
+
 def redact(value: Any) -> Any:
     """Replaces any sensitive value found in texts, lists and dictionaries with «***»."""
     secrets = _secrets()
@@ -61,7 +73,7 @@ def redact(value: Any) -> Any:
         if isinstance(x, str):
             for secret in secrets:
                 x = x.replace(secret, "***")
-            return x
+            return scrub_text(x)
         if isinstance(x, dict):
             return {str(walk(k)): walk(v) for k, v in x.items()}
         if isinstance(x, (list, tuple, set)):
