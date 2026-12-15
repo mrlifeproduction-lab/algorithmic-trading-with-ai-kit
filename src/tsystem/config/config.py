@@ -104,6 +104,33 @@ def _number(value: Any, name: str) -> float:
     return float(value)
 
 
+def _validate_execution_times(ex: dict[str, Any]) -> None:
+    """Time zone, nominal session times and the integers used by the runner (prompt 15.1)."""
+    from datetime import time
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    zone = _require(ex, "market_timezone", "execution")
+    try:
+        ZoneInfo(str(zone))
+    except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
+        raise ConfigError(f"«execution.market_timezone» is not a known time zone: {zone!r}.") from exc
+    parsed: dict[str, time] = {}
+    for name in ("market_open_time", "market_close_time"):
+        value = _require(ex, name, "execution")
+        try:
+            parsed[name] = time.fromisoformat(str(value))
+        except ValueError as exc:
+            raise ConfigError(f"«execution.{name}» must be a time HH:MM, found: {value!r}.") from exc
+        if not isinstance(value, str):
+            raise ConfigError(f"«execution.{name}» must be written between quotes, for example \"09:30\".")
+    if parsed["market_open_time"] >= parsed["market_close_time"]:
+        raise ConfigError("«execution.market_open_time» must be earlier than «execution.market_close_time».")
+    for name in ("evening_after_close_minutes", "morning_after_open_minutes", "evening_min_minutes_before_open",
+                 "lock_max_age_minutes", "max_consecutive_blocks", "data_freshness_retries",
+                 "data_freshness_pause_seconds"):
+        _positive_int(_require(ex, name, "execution"), f"execution.{name}")
+
+
 def _positive_int(value: Any, name: str) -> int:
     """Checks that the value is an integer greater than zero."""
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -327,6 +354,7 @@ def validate_config(config: dict[str, Any]) -> list[str]:
         raise ConfigError("«execution.state_path» must be a path relative to the project folder.")
     if not 0 <= _number(_require(ex, "cash_buffer_pct", "execution"), "execution.cash_buffer_pct") < 100:
         raise ConfigError("«execution.cash_buffer_pct» must be a percentage between 0 and 100 (excluded).")
+    _validate_execution_times(ex)
     if not isinstance(s["backtest"]["whole_shares"], bool):
         raise ConfigError("«backtest.whole_shares» must be true or false.")
     m = s["metrics"]

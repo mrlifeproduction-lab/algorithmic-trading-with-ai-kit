@@ -144,6 +144,13 @@ execution:
   morning_after_open_minutes: 5     # minutes after the OPEN when the morning check runs (example)
   state_path: state/state.json      # state file: positions, stops, queued orders (prompt 14.2)
   cash_buffer_pct: 2                # share of the account left free for the difference between last close and open (example)
+  market_open_time: "09:30"         # nominal open of the regular session, in the market time zone (half days close earlier:
+  market_close_time: "16:00"        # the evening cycle then simply waits a bit longer, which is the safe direction)
+  evening_min_minutes_before_open: 30   # the evening cycle does not start closer than this to the next open (example)
+  lock_max_age_minutes: 60          # a runner lock older than this is «stale»: reported, never removed automatically (example)
+  max_consecutive_blocks: 3         # used by the pause logic of prompt 15.2 (example)
+  data_freshness_retries: 3         # attempts to get the last bar before giving up (example)
+  data_freshness_pause_seconds: 120 # pause between two attempts (example)
   # The minimum value of an order is sizing.min_order_value: it is not duplicated here.
   # Times are counted from the real close and open of the session, not from a fixed hour:
   # half days and daylight saving time would change the right moment. Prompt 15.1 uses these keys.

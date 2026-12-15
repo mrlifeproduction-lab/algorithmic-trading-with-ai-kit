@@ -102,6 +102,13 @@ BAD_CASES: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
     ("text cash buffer", lambda c: c["settings"]["execution"].update(cash_buffer_pct="2")),
     ("state without path", lambda c: c["settings"]["execution"].pop("state_path")),
     ("state with absolute path", lambda c: c["settings"]["execution"].update(state_path="/tmp/s.json")),
+    ("unknown market time zone", lambda c: c["settings"]["execution"].update(market_timezone="Mars/Olympus")),
+    ("malformed open time", lambda c: c["settings"]["execution"].update(market_open_time="9h30")),
+    ("open time not quoted", lambda c: c["settings"]["execution"].update(market_open_time=570)),
+    ("open after close", lambda c: c["settings"]["execution"].update(market_open_time="17:00")),
+    ("zero lock age", lambda c: c["settings"]["execution"].update(lock_max_age_minutes=0)),
+    ("non-integer freshness retries", lambda c: c["settings"]["execution"].update(data_freshness_retries=2.5)),
+    ("missing blocks limit", lambda c: c["settings"]["execution"].pop("max_consecutive_blocks")),
     ("broker without section", lambda c: c["settings"].pop("broker")),
     ("broker without address", lambda c: c["settings"]["broker"].pop("paper_base_url")),
     ("broker address not paper", lambda c: c["settings"]["broker"].update(
