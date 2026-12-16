@@ -154,6 +154,17 @@ def _finish_blocked(result: RunResult, state: dict[str, Any] | None, state_path:
     return result
 
 
+def _sync_cycles(root: Path, dry_run: bool) -> None:
+    """Copies the completed cycles into logs/cycles.csv (history for the weekly report). It never breaks a cycle."""
+    if dry_run:
+        return
+    try:
+        from tsystem.monitoring.weekly import sync_cycles
+        sync_cycles(root)
+    except Exception as exc:  # noqa: BLE001 - a log problem must not stop trading: it is only reported
+        events.emit("WARNING", "CYCLES_LOG", f"logs/cycles.csv not updated: {type(exc).__name__}: {exc}")
+
+
 # ----------------------------------------------------------------------------- evening
 def run_evening(cfg: dict[str, Any], broker: Broker, now: datetime | None = None, dry_run: bool = False,
                 force: bool = False, root: Path | None = None, provider: DataProvider | None = None,
@@ -203,6 +214,7 @@ def run_evening(cfg: dict[str, Any], broker: Broker, now: datetime | None = None
             except OSError:
                 pass
     _write_last_run(paths["last_run"], result, started, dry_run)
+    _sync_cycles(root, dry_run)
     return result
 
 
@@ -473,6 +485,7 @@ def run_morning(cfg: dict[str, Any], broker: Broker, now: datetime | None = None
             except OSError:
                 pass
     _write_last_run(paths["last_run"], result, started, dry_run)
+    _sync_cycles(root, dry_run)
     return result
 
 

@@ -2,7 +2,9 @@
 
 The account includes:
 - the core, if its state is «active» or «observation» and engine and safe asset are filled in;
-- the sleeves with enabled: true and state «active».
+- the sleeves with enabled: true and state «active», «observation» or «review» (a sleeve under watch stays in the
+  account so that its positions are managed and its exits are executed; in «review» it can only reduce: the pipeline
+  blocks its new entries).
 The weights are computed with the SAME modules as the operating system: signals/rules.py (through the
 sleeve map), analysis/regimes.py and portfolio/sizing.target_weights, all together, so the cap
 per ticker and the no-leverage rule apply to the whole account. No rule is copied here.
@@ -21,6 +23,9 @@ from tsystem.portfolio.sizing import target_weights
 SignalFunctions = dict[str, Callable[[pd.DataFrame, dict[str, Any]], pd.DataFrame]]
 
 
+SLEEVE_STATES = ("active", "observation", "review")
+
+
 class EmptyAccount(ValueError):
     """There is no component to assemble in the registry."""
 
@@ -34,10 +39,10 @@ def active_core(cfg: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def active_sleeves(cfg: dict[str, Any]) -> list[dict[str, Any]]:
-    """The sleeves switched on and «active», validated by the registry."""
+    """The sleeves switched on and in state «active», «observation» or «review», validated by the registry."""
     from tsystem.strategies.registry import load_strategies
     _, sleeves = load_strategies(cfg)
-    return [s.info for s in sleeves if s.info.get("enabled") and s.info.get("state") == "active"]
+    return [s.info for s in sleeves if s.info.get("enabled") and s.info.get("state") in SLEEVE_STATES]
 
 
 def needed_tickers(cfg: dict[str, Any]) -> list[str]:

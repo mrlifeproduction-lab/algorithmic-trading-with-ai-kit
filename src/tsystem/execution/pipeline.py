@@ -207,6 +207,9 @@ def compute_target_weights(as_of: date | pd.Timestamp | str, data: dict[str, pd.
         index = next(iter(cut.values())).index
         requested = _apply_ramp(requested, ramp, index, day, messages)
     suspended = [c for c in state.get("suspended_components", []) if isinstance(c, str)]
+    # a sleeve in state «review» can only reduce (prompt 17.1), even if the evening cycle has not suspended it yet
+    suspended += [s["id"] for s in (cfg.get("strategies") or {}).get("sleeves") or []
+                  if s.get("state") == "review" and s["id"] not in suspended]
     if suspended:
         requested = _cap_suspended(requested, holdings, suspended, messages)
     outcome = apply_limits(requested, holdings, equity_state, cfg)
