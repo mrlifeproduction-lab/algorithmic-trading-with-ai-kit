@@ -6,7 +6,7 @@ Run it on the computer where the system will work: the files contain the ABSOLUT
 Python of the virtual environment (detected in .venv or venv, otherwise the Python that runs this script).
 By default every command carries --dry-run (the scripts look and report, but send nothing): the first time you watch
 what happens. --live removes --dry-run from the commands (do it only after the checks of docs/SCHEDULER.md).
-Four tasks: evening, morning, tick, health. All are called every scheduler.poll_minutes with --if-due: the scripts
+Five tasks: evening, morning, tick, health, weekly. All are called every scheduler.poll_minutes with --if-due: the scripts
 decide, in the MARKET time zone, if it is the right moment. The files are written in scheduler/ (ignored by git:
 they contain the paths of your computer). The commands to install, check, STOP and uninstall are in
 scheduler/<system>/*.cmd or *.sh and in docs/SCHEDULER.md. No key or secret is ever written in these files.
@@ -45,6 +45,7 @@ TASKS: tuple[Task, ...] = (
     Task("morning", "run_morning.py", "Morning check: executions, real prices, stops.", True),
     Task("tick", "tick.py", "In-session check: daily loss, drawdown, stops.", True),
     Task("health", "health_check.py", "Health check: are the cycles being done? Sends alerts.", False),
+    Task("weekly", "weekly_report.py", "Weekly report: produced once, after the last session of the week.", False),
 )
 
 

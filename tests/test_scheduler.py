@@ -255,7 +255,7 @@ def test_plists_are_readable_by_plistlib(generated) -> None:
 def test_cron_lines_have_five_fields_and_a_command(generated) -> None:
     out, _, _ = generated
     lines = (out / "linux" / "tsystem.cron").read_text(encoding="utf-8").splitlines()
-    assert len(lines) == 4
+    assert len(lines) == 5
     for line in lines:
         fields = line.split(None, 5)
         assert fields[:5] == ["*/15", "*", "*", "*", "*"] and "--if-due" in fields[5]
@@ -307,4 +307,4 @@ def test_make_schedule_runs_no_command() -> None:
 
 def test_every_command_file_is_inside_the_task_list(generated) -> None:
     out, files, _ = generated
-    assert len(files) == 33 and all(out in f.parents for f in files)
+    assert len(files) == 37 and all(out in f.parents for f in files)

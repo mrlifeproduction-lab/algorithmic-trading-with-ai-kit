@@ -77,7 +77,10 @@ def test_everything_in_order_has_no_ko(tmp_path: Path) -> None:
     assert {i.name for i in items if i.status == "INFO"} >= {"pause"}
 
 
-def test_main_exit_codes_and_output(tmp_path: Path, capsys) -> None:
+def test_main_exit_codes_and_output(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    # main() reads the real clock: the freshness of the data depends on the time of day, so the clock is fixed here
+    import functools
+    monkeypatch.setattr(preflight, "run_preflight", functools.partial(preflight.run_preflight, now=NOW))
     root = project(tmp_path)
     assert preflight.main([], root=root, factory=lambda c, r: FakeBroker(), test_runner=ALL_FINE) == 0
     out = capsys.readouterr().out
