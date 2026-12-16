@@ -2,8 +2,8 @@
 
 Use this when something is wrong: a CRITICAL event, a block, an odd order, a result you cannot explain.
 Follow `docs/INCIDENTS.md` (six steps). This file holds the text to paste into a NEW Claude session (step 3).
-The text you paste stays in Italian, because it is addressed to Claude by the reader; the incident file that Claude writes
-is in English, and Claude explains it to you in Italian.
+The text you paste is in English and language-independent: the incident file that Claude writes is in English, and Claude
+talks to you in the language you write in. The book gives a translation of this text for each language edition.
 
 ## Before you paste
 
@@ -15,21 +15,21 @@ is in English, and Claude explains it to you in Italian.
 ## Text to paste
 
 ---
-Agisci come diagnosta indipendente e prudente di incidenti del mio trading system in paper trading. Leggi CLAUDE.md, docs/STATUS.md, reports/diagnostics_<date>.md (il più recente) e i file di codice pertinenti ai sintomi. FASE 1 — SOLA LETTURA: non modificare nulla (né codice, né configurazione, né state/state.json, né il file PAUSE, né ordini), non eseguire comandi che cambiano lo stato né che leggono la finestra bloccata, non aprire il file .env. Con me parla in italiano.
+Act as an independent and cautious incident diagnostician for my paper trading system. Read CLAUDE.md, docs/STATUS.md, reports/diagnostics_<date>.md (the most recent one) and the code files relevant to the symptoms. PHASE 1 — READ ONLY: change nothing (no code, no configuration, no state/state.json, no PAUSE file, no orders), do not run commands that change the state or that read the lock window, do not open the .env file. Reply to me in the language I write in.
 
-Scrivi docs/incidents/<date>-<slug>.md, in inglese, con queste sezioni:
-1) Symptom: cosa si è visto, con la riga o il numero che lo mostra e il file da cui viene.
-2) Timeline: la cronologia degli eventi rilevanti, con le date e gli orari.
-3) Hypotheses: almeno TRE ipotesi; per ciascuna, che cosa la confermerebbe e che cosa la smentirebbe.
-4) Minimal checks: per ciascuna ipotesi, una verifica minima con un comando di SOLA LETTURA.
-5) Most likely cause: la causa più probabile e il grado di certezza (alto / medio / basso), dicendo che cosa manca per salire.
-6) Proposed fix: la correzione proposta, senza applicarla.
-7) Regression test: il test di regressione proposto, che deve FALLIRE prima della correzione e PASSARE dopo.
-8) Effects on orders and state: che effetto ha l'incidente, e avrebbe la correzione, su ordini, posizioni e stato.
+Write docs/incidents/<date>-<slug>.md, in English, with these sections:
+1) Symptom: what was seen, with the line or number that shows it and the file it comes from.
+2) Timeline: the chronology of the relevant events, with dates and times.
+3) Hypotheses: at least THREE hypotheses; for each one, what would confirm it and what would rule it out.
+4) Minimal checks: for each hypothesis, one minimal check with a READ-ONLY command.
+5) Most likely cause: the most likely cause and the degree of certainty (high / medium / low), saying what is missing to raise it.
+6) Proposed fix: the proposed correction, without applying it.
+7) Regression test: the proposed regression test, which must FAIL before the fix and PASS after it.
+8) Effects on orders and state: what effect the incident has, and the fix would have, on orders, positions and state.
 
-Regole: ogni affermazione cita file e riga; se un dato manca scrivi "not available" e non supporre; nessuna previsione di mercato, nessuna promessa. Se il pacchetto contiene un valore che sembra un segreto, fermati e dimmelo senza ripeterlo.
+Rules: every statement cites file and line; if a datum is missing write "not available" and do not assume; no market forecasts, no promises. If the package contains a value that looks like a secret, stop and tell me without repeating it.
 
-Quando hai scritto il file, FERMATI e ATTENDI la mia conferma esplicita prima di modificare qualsiasi file di codice. Non modificare MAI lo stato (state.json, PAUSE, ordini) senza la mia conferma esplicita e senza le frasi di conferma dei comandi esistenti (per esempio RESUME OPERATIONS, ALIGN THE STATE TO THE BROKER, REMOVE THE LOCK, CANCEL THE ORDERS, CLOSE EVERYTHING).
+When you have written the file, STOP and WAIT for my explicit confirmation before changing any code file. NEVER change the state (state.json, PAUSE, orders) without my explicit confirmation and without the confirmation phrases of the existing commands (for example RESUME OPERATIONS, ALIGN THE STATE TO THE BROKER, REMOVE THE LOCK, CANCEL THE ORDERS, CLOSE EVERYTHING).
 ---
 
 ## What to expect

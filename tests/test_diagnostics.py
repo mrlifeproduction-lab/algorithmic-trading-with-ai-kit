@@ -210,8 +210,8 @@ def test_the_script_has_no_network_and_no_state_writing_code() -> None:
 # ---------------------------------------------------------------- the documents
 def test_the_documents_have_the_required_points() -> None:
     guide = (ROOT / "docs" / "GUIDED_DIAGNOSIS.md").read_text(encoding="utf-8")
-    for needle in ("almeno TRE ipotesi", "SOLA LETTURA", "ATTENDI la mia conferma", "docs/incidents/<date>-<slug>.md", "Symptom",
-                   "Regression test", "FALLIRE prima", "RESUME OPERATIONS", "KEY, SECRET, TOKEN, PASSWORD", "Con me parla in italiano"):
+    for needle in ("at least THREE hypotheses", "READ ONLY", "WAIT for my explicit confirmation", "docs/incidents/<date>-<slug>.md", "Symptom",
+                   "Regression test", "FAIL before the fix", "RESUME OPERATIONS", "KEY, SECRET, TOKEN, PASSWORD", "Reply to me in the language I write in."):
         assert needle in guide, needle
     inc = (ROOT / "docs" / "INCIDENTS.md").read_text(encoding="utf-8")
     assert 'python scripts/pause.py --reason "<short reason>"' in inc

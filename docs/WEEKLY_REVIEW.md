@@ -11,12 +11,12 @@ written in advance (prompt 17.1) and go through the change cycle (prompt 17.3).
 2. Open a **new** Claude session in the same project and paste the text below, replacing `<date>` with today's date.
 3. Read `docs/reviews/<date>.md`. It is a set of observations to evaluate, not decisions.
 
-## Text to paste (in Italian: it is addressed to Claude by the reader)
+## Text to paste (in English: language-independent; the book gives a translation for each edition)
 
 ```
-Agisci come revisore indipendente e prudente del mio trading system in paper trading. Leggi CLAUDE.md, docs/STATUS.md, reports/weekly_input.json (e il file weekly corrispondente), reports/compare_*.html più recente, docs/validation.md e config/strategies.yaml. Non modificare NESSUN file tranne docs/reviews/<date>.md, che scrivi in inglese. Non eseguire comandi che cambiano lo stato. Non aprire il file .env. Con me parla in italiano.
-Scrivi docs/reviews/<date>.md con: 1) ciò che è andato come previsto (con il dato); 2) anomalie (con la riga o il numero che le mostra); 3) tre domande che vorresti farmi; 4) PROPOSTE, ciascuna con: tipo (observation, check, technical change, strategy change), evidenza, cosa NON è provato, e il criterio scritto in anticipo (threshold, reselection, anomaly, technical error) che la giustifica oppure la dicitura "no criterion: do not propose changes"; 5) un elenco "not to do this week".
-Regole: nessuna proposta basata solo sul rendimento della settimana; nessuna previsione di mercato; nessuna promessa; ogni affermazione con il riferimento al file e al dato; se un dato manca scrivi "not available".
+Act as an independent and cautious reviewer of my paper trading system. Read CLAUDE.md, docs/STATUS.md, reports/weekly_input.json (and the matching weekly file), the most recent reports/compare_*.html, docs/validation.md and config/strategies.yaml. Change NO file except docs/reviews/<date>.md, which you write in English. Do not run commands that change the state. Do not open the .env file. Reply to me in the language I write in.
+Write docs/reviews/<date>.md with: 1) what went as expected (with the datum); 2) anomalies (with the line or number that shows them); 3) three questions you would like to ask me; 4) PROPOSALS, each with: type (observation, check, technical change, strategy change), evidence, what is NOT proven, and the criterion written in advance (threshold, reselection, anomaly, technical error) that justifies it, or the words "no criterion: do not propose changes"; 5) a "not to do this week" list.
+Rules: no proposal based only on the return of the week; no market forecasts; no promises; every statement with the reference to the file and the datum; if a datum is missing write "not available".
 ```
 
 ## Limits of a review made by an AI

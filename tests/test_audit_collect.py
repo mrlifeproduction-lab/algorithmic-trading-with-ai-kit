@@ -202,6 +202,16 @@ def test_a_configuration_error_gives_exit_3(root: Path) -> None:
 
 def test_the_audit_document_has_the_required_points() -> None:
     doc = (ROOT / "docs" / "AUDIT.md").read_text(encoding="utf-8")
-    for needle in ("DIECI trappole", "under control", "to watch", "problem", "not verifiable", "SOLO il file reports/audit_<date>.md",
-                   "NEW Claude session", "Why a new session", "Con me parla in italiano", "TRE cose", "propose_change.py", "revisore indipendente"):
+    for needle in ("TEN traps", "under control", "to watch", "problem", "not verifiable", "write ONLY the file reports/audit_<date>.md",
+                   "NEW Claude session", "Why a new session", "Reply to me in the language I write in.", "THREE most important things", "propose_change.py", "independent and skeptical reviewer"):
         assert needle in doc, needle
+
+
+def test_the_pasted_texts_are_language_independent() -> None:
+    """The three texts to paste are in English and tell Claude to answer in the reader's language (no Italian left)."""
+    import re
+    italian = re.compile(r"\b(Agisci|Scrivi|Leggi|Regole|trappole|ipotesi|italiano|verdetto|fatti a supporto)\b")
+    for name in ("AUDIT.md", "GUIDED_DIAGNOSIS.md", "WEEKLY_REVIEW.md"):
+        text = (ROOT / "docs" / name).read_text(encoding="utf-8")
+        assert not italian.search(text), name
+        assert "Reply to me in the language I write in." in text, name

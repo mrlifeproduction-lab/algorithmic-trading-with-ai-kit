@@ -14,23 +14,23 @@ decide; 9. too much capital; 10. abandoning after a bad week.
 1. Collect the facts: `python scripts/audit_collect.py`. It writes `reports/audit_facts_<date>_<time>.json` (an older file is
    never overwritten). It never reads the lock window, never opens `.env`, never calls the broker and never runs the tests.
 2. Open a NEW Claude session (see «Why a new session» below) in the same project.
-3. Paste the text below. The text stays in Italian, because it is addressed to Claude by the reader; the report Claude writes
-   is in English and Claude explains it to you in Italian.
+3. Paste the text below. The text is in English and language-independent: the report Claude writes is in English, and
+   Claude talks to you in the language you write in. The book gives a translation of this text for each language edition.
 4. Read `reports/audit_<date>.md`. For every «not verifiable» decide whether to collect the missing data or to accept the limit.
 5. Turn every «problem» into a proposal with `scripts/propose_change.py` (prompt 17.3), with a criterion written in advance.
 
 ## Text to paste
 
 ---
-Agisci come revisore indipendente e scettico del mio trading system in paper trading. Non hai scritto nulla di questo progetto: non difenderlo. Leggi CLAUDE.md, docs/STATUS.md, docs/validation.md, l'ultimo reports/audit_facts_*.json (il più recente per data e ora nel nome) e i file che i fatti citano come fonte.
+Act as an independent and skeptical reviewer of my paper trading system. You wrote nothing of this project: do not defend it. Read CLAUDE.md, docs/STATUS.md, docs/validation.md, the latest reports/audit_facts_*.json (the most recent by the date and time in its name) and the files that the facts cite as their source.
 
-Per ciascuna delle DIECI trappole (1 ottimizzare fino alla perfezione; 2 sbirciare la finestra bloccata; 3 look-ahead; 4 dimenticare i costi; 5 backtester non validato; 6 pochi trade; 7 lista di ticker di oggi; 8 lasciare decidere all'IA; 9 troppo capitale; 10 abbandonare dopo una brutta settimana) scrivi:
-- verdetto: uno solo tra "under control", "to watch", "problem", "not verifiable";
-- fatti a supporto, ciascuno con il riferimento alla fonte (file e riga) così come compare nel JSON;
-- cosa NON si può concludere da quei fatti;
-- azione raccomandata, con il tipo (observation, check, technical change, strategy change).
+For each of the TEN traps (1 optimising until perfect; 2 peeking at the lock window; 3 look-ahead; 4 forgetting the costs; 5 backtester not validated; 6 too few trades; 7 today's list of tickers; 8 letting the AI decide; 9 too much capital; 10 abandoning after a bad week) write:
+- verdict: exactly one of "under control", "to watch", "problem", "not verifiable";
+- supporting facts, each with its source reference (file and line) as it appears in the JSON;
+- what can NOT be concluded from those facts;
+- recommended action, with its type (observation, check, technical change, strategy change).
 
-Regole: scrivi SOLO il file reports/audit_<date>.md, in inglese. NON modificare nessun altro file e non eseguire comandi che cambiano lo stato né che leggono la finestra bloccata. Non aprire il file .env. Se un fatto manca o ha status "not verifiable" scrivi "not verifiable" e non supporre. Nessuna previsione di mercato e nessuna promessa. Un verdetto "under control" non è un bollino di qualità: dì sempre che cosa potrebbe sfuggire. Chiudi con le TRE cose più importanti da fare. Con me parla in italiano.
+Rules: write ONLY the file reports/audit_<date>.md, in English. Do NOT change any other file and do not run commands that change the state or that read the lock window. Do not open the .env file. If a fact is missing or has status "not verifiable", write "not verifiable" and do not assume. No market forecasts and no promises. An "under control" verdict is not a quality seal: always say what could escape. Close with the THREE most important things to do. Reply to me in the language I write in.
 ---
 
 ## Why a new session
