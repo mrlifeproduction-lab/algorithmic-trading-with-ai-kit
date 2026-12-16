@@ -159,6 +159,10 @@ BAD_CASES: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
     ("rotation factor above 1", lambda c: c["settings"]["rotation"].update(entry_size_factor=1.5)),
     ("rotation factor zero", lambda c: c["settings"]["rotation"].update(entry_size_factor=0)),
     ("rotation sessions not integer", lambda c: c["settings"]["rotation"].update(ramp_sessions=2.5)),
+    ("change without section", lambda c: c["settings"].pop("change")),
+    ("change cooling zero", lambda c: c["settings"]["change"].update(cooling_days=0)),
+    ("change cooling not integer", lambda c: c["settings"]["change"].update(cooling_days=2.5)),
+    ("change trigger not boolean", lambda c: c["settings"]["change"].update(require_trigger="yes")),
     ("rotation sessions zero", lambda c: c["settings"]["rotation"].update(ramp_sessions=0)),
     ("scheduler tick below poll", lambda c: c["settings"]["scheduler"].update(poll_minutes=15, tick_minutes=10)),
 ]

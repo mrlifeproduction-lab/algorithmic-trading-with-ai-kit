@@ -34,6 +34,7 @@ from tsystem.execution.alpaca_adapter import AlpacaPaperBroker  # noqa: E402
 from tsystem.execution.broker_base import Broker, BrokerError  # noqa: E402
 from tsystem.execution.reconcile import reconcile  # noqa: E402
 from tsystem.execution.runner import market_zone  # noqa: E402
+from tsystem.learning.change_log import drift_status  # noqa: E402
 from tsystem.learning.experiment_log import experiments_summary  # noqa: E402
 from tsystem.monitoring.health import check_health  # noqa: E402
 from tsystem.risk import killswitch  # noqa: E402
@@ -197,6 +198,13 @@ def run_preflight(root: Path, factory: Factory | None = None, test_runner: TestR
                  else ok("no stale lock"))
     items.append(ko("free disk space", by_code["HEALTH_DISK"].message) if "HEALTH_DISK" in by_code else ok("free disk space"))
     items.append(check_registry(cfg))
+    drift_state, drift_detail = drift_status(root)
+    if drift_state == "ok":
+        items.append(ok("configuration matches the change log"))
+    elif drift_state == "no_baseline":
+        items.append(Item("configuration matches the change log", "INFO", drift_detail))
+    else:
+        items.append(ko("configuration matches the change log", drift_detail))
     items.append(check_test_alert(root))
     items.append(check_scheduler_files(root))
     items.append(check_status_doc(root))

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from tsystem.execution.runner import market_zone, session_time
+from tsystem.learning.change_log import drift_status
 from tsystem.risk import killswitch
 
 SEVERITIES = ("INFO", "WARNING", "CRITICAL")
@@ -138,6 +139,11 @@ def check_health(cfg: dict[str, Any], now: datetime | None = None, root: Path | 
                                                                f"of {a['min_disk_mb']} MB"))
     except OSError:
         problems.append(Problem("WARNING", "HEALTH_DISK", "the free disk space cannot be read"))
+
+    # 7b) configuration changed outside the change log (prompt 17.3); a missing reference is not a problem here
+    status, detail = drift_status(root)
+    if status in ("drift", "unreadable"):
+        problems.append(Problem("CRITICAL", "CONFIG_DRIFT", detail))
 
     # 7) operational data
     if last_closed is not None:

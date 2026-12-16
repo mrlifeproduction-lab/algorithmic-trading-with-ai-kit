@@ -200,3 +200,7 @@ kill:                          # shut-off thresholds and states (prompt 17.1): E
 rotation:                      # bench and rotation (prompt 17.2): EXAMPLES decided in advance, never changed after a loss
   entry_size_factor: 0.5       # gradual entry: the new sleeve starts with this fraction of its normal size
   ramp_sessions: 10            # number of sessions during which the gradual entry applies
+
+change:                        # change control (prompt 17.3): EXAMPLES decided in advance
+  cooling_days: 5              # sessions between the written proposal and the earliest application
+  require_trigger: true        # a proposal without a criterion written in advance is refused

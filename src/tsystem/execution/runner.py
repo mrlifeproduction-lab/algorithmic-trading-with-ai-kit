@@ -223,6 +223,10 @@ def _evening(cfg: dict[str, Any], real_broker: Broker, now: datetime, dry_run: b
     paused = killswitch.is_paused(root)
     events.emit("WARNING" if paused else "INFO", "EVE_01_BLOCK",
                 "pause active: only exits are allowed" if paused else "no pause")
+    drift = killswitch.config_drift(root)       # prompt 17.3: configuration changed outside the change log
+    if drift:
+        paused = True
+        events.emit("CRITICAL", "EVE_DRIFT", drift + ": only exits are allowed until the change is registered or restored")
 
     # 2) CALENDAR: the last CLOSED session, in the time zone of the market
     found = last_closed_session(cfg, broker, now)

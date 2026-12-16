@@ -191,6 +191,13 @@ def _validate_rotation(c: dict[str, Any]) -> None:
     _positive_int(_require(c, "ramp_sessions", "rotation"), "rotation.ramp_sessions")
 
 
+def _validate_change(c: dict[str, Any]) -> None:
+    """The «change» section (prompt 17.3): the waiting period and the rule «no criterion, no proposal»."""
+    _positive_int(_require(c, "cooling_days", "change"), "change.cooling_days")
+    if not isinstance(_require(c, "require_trigger", "change"), bool):
+        raise ConfigError("«change.require_trigger» must be true or false.")
+
+
 def _positive_int(value: Any, name: str) -> int:
     """Checks that the value is an integer greater than zero."""
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -420,6 +427,7 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     _validate_compare(_require(s, "compare", "settings"))
     _validate_kill(_require(s, "kill", "settings"))
     _validate_rotation(_require(s, "rotation", "settings"))
+    _validate_change(_require(s, "change", "settings"))
     if not isinstance(s["backtest"]["whole_shares"], bool):
         raise ConfigError("«backtest.whole_shares» must be true or false.")
     m = s["metrics"]

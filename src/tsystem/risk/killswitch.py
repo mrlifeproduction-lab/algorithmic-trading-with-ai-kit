@@ -44,6 +44,16 @@ def read_pause(root: Path | None = None) -> dict[str, Any] | None:
         return {"reason": "pause file present but not readable", "origin": "unknown", "details": {}}
 
 
+def config_drift(root: Path | None = None) -> str | None:
+    """Prompt 17.3: text if the configuration changed OUTSIDE the change log (only exits are allowed), otherwise None.
+
+    A missing reference fingerprint is not a drift (it only appears as information in the preflight).
+    """
+    from tsystem.learning.change_log import drift_status
+    status, detail = drift_status(root)
+    return detail if status == "drift" else None
+
+
 def pause(reason: str, origin: str, details: dict[str, Any] | None = None, root: Path | None = None,
           now: datetime | None = None) -> bool:
     """Switches the pause on. IDEMPOTENT: an existing pause is not overwritten (a line is added to the log).
