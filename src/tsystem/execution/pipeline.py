@@ -115,6 +115,28 @@ def _holdings(state: dict[str, Any], closes: dict[str, float], equity: float | N
     return holdings
 
 
+def _cap_suspended(requested: dict[str, Any], holdings: dict[str, Any] | None, suspended: list[str],
+                   messages: list[str]) -> dict[str, Any]:
+    """«Reductions only» (prompt 17.1): a suspended sleeve cannot open or increase a position.
+
+    Its target weight is limited to the weight it holds now; exits by signal and the stops are unchanged.
+    The action can only REDUCE (min of the two). If the holdings are not known the requested weights are kept
+    (the risk module pauses in that case) and a message says so.
+    """
+    sleeves = {k: dict(v) for k, v in requested["sleeves"].items()}
+    for ident in suspended:
+        if ident not in sleeves:
+            continue
+        if holdings is None:
+            messages.append(f"{ident} is suspended but the holdings are not known: requested weights kept.")
+            continue
+        held = holdings["sleeves"].get(ident, {})
+        for t, w in sleeves[ident].items():
+            sleeves[ident][t] = min(float(w), float(held.get(t, 0.0)) * (1 + 1e-9))
+        messages.append(f"{ident} is suspended: reductions only (no new entries).")
+    return {"core": requested["core"], "sleeves": sleeves}
+
+
 def _explain(requested: dict[str, Any], approved: dict[str, Any],
              regimes: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
     """One plain-English line per ticker of each component: weight requested, approved and regime."""
@@ -160,8 +182,13 @@ def compute_target_weights(as_of: date | pd.Timestamp | str, data: dict[str, pd.
                       "vol": None if pd.isna(row["vol"]) else str(row["vol"])}
     closes = {t: float(df["close"].iloc[-1]) for t, df in cut.items()}
     equity = (equity_state or {}).get("equity_today")
-    outcome = apply_limits(requested, _holdings(state, closes, equity), equity_state, cfg)
+    holdings = _holdings(state, closes, equity)
+    messages = list(messages)
+    suspended = [c for c in state.get("suspended_components", []) if isinstance(c, str)]
+    if suspended:
+        requested = _cap_suspended(requested, holdings, suspended, messages)
+    outcome = apply_limits(requested, holdings, equity_state, cfg)
     return PipelineResult(
         as_of=str(day.date()), requested=requested, approved=outcome.approved, decision=outcome.decision,
         reasons=list(outcome.reasons), metrics=dict(outcome.metrics), regimes=regimes,
-        explanation=_explain(requested, outcome.approved, regimes), messages=list(messages))
+        explanation=_explain(requested, outcome.approved, regimes), messages=messages)

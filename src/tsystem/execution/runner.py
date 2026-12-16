@@ -275,6 +275,15 @@ def _evening(cfg: dict[str, Any], real_broker: Broker, now: datetime, dry_run: b
         return blocked("EVE_04_DATA", f"data not ready: {exc}", "data not up to date")
     events.emit("INFO", "EVE_04_DATA", "operational data up to date", {"tickers": sorted(data)})
 
+    # 4b) SUSPENSION of new entries (prompt 17.1): only ADDS components, only REDUCES risk; removed only by 17.3
+    try:
+        from tsystem.learning.kill_lines import proposed_suspensions
+        for component, why in proposed_suspensions(root):
+            if st.suspend_component(state, component):
+                events.emit("CRITICAL", "EVE_SUSPEND", f"{component}: new entries suspended ({why})", {"component": component})
+    except Exception as exc:  # noqa: BLE001 - a reading problem never blocks the cycle
+        events.emit("WARNING", "EVE_SUSPEND", f"suspension step not evaluated: {type(exc).__name__}: {exc}")
+
     # 5-9) REGIMES, SIGNALS, WEIGHTS, RISK: one single computation (execution/pipeline.py, same source as the backtest)
     try:
         plan = plan_orders(cfg, data, state, broker, session, signal_functions)

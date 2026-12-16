@@ -169,6 +169,20 @@ def _validate_compare(c: dict[str, Any]) -> None:
     _positive_int(_require(c, "min_tracking_sessions", "compare"), "compare.min_tracking_sessions")
 
 
+def _validate_kill(c: dict[str, Any]) -> None:
+    """The «kill» section (prompt 17.1): thresholds written before operating."""
+    if _number(_require(c, "kill_multiple", "kill"), "kill.kill_multiple") < 1:
+        raise ConfigError("«kill.kill_multiple» must be at least 1 (the threshold cannot be below the worst tested drawdown).")
+    fraction = _number(_require(c, "watch_fraction", "kill"), "kill.watch_fraction")
+    if not 0 < fraction < 1:
+        raise ConfigError("«kill.watch_fraction» must be strictly between 0 and 1.")
+    pct = _number(_require(c, "anomaly_stop_excess_pct", "kill"), "kill.anomaly_stop_excess_pct")
+    if not 0 < pct <= 100:
+        raise ConfigError("«kill.anomaly_stop_excess_pct» must be greater than 0 and at most 100.")
+    for name in ("anomaly_window_trades", "reselect_exclusion_quarters", "watch_to_active_sessions"):
+        _positive_int(_require(c, name, "kill"), f"kill.{name}")
+
+
 def _positive_int(value: Any, name: str) -> int:
     """Checks that the value is an integer greater than zero."""
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -396,6 +410,7 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     _validate_alerts(_require(s, "alerts", "settings"))
     _validate_scheduler(_require(s, "scheduler", "settings"))
     _validate_compare(_require(s, "compare", "settings"))
+    _validate_kill(_require(s, "kill", "settings"))
     if not isinstance(s["backtest"]["whole_shares"], bool):
         raise ConfigError("«backtest.whole_shares» must be true or false.")
     m = s["metrics"]

@@ -55,7 +55,8 @@ def empty_state() -> dict[str, Any]:
         "max_equity": None,           # maximum equity reached by the account
         "pending_orders": [],         # order ledger (write-ahead)
         "counters": {},               # counters of prompts 15.x (consecutive blocks, errors)
-    }
+        "suspended_components": [],   # components with no NEW entries (prompt 17.1): added automatically, never removed
+    }                                 # automatically: only the manual command of prompt 17.3 may remove one
 
 
 def _migrate(state: dict[str, Any]) -> dict[str, Any]:
@@ -85,6 +86,9 @@ def validate_state(state: Any) -> dict[str, Any]:
             raise StateError(f"Field «{key}» missing or of the wrong type in the state file.")
     if state.get("schema_version") != SCHEMA_VERSION:
         raise StateError("Wrong state file version.")
+    suspended = state.get("suspended_components", [])
+    if not isinstance(suspended, list) or not all(isinstance(x, str) and x for x in suspended):
+        raise StateError("Field «suspended_components» must be a list of component names.")
     seen: set[tuple[str, str]] = set()
     for i, p in enumerate(state["positions"]):
         if not isinstance(p, dict):
@@ -127,6 +131,20 @@ def validate_state(state: Any) -> dict[str, Any]:
     if me is not None and (isinstance(me, bool) or not isinstance(me, (int, float)) or me <= 0):
         raise StateError("«max_equity» must be a positive number or null.")
     return state
+
+
+def suspended_components(state: dict[str, Any]) -> list[str]:
+    """Components that may not open new positions (prompt 17.1). Missing field = none."""
+    return list(state.get("suspended_components") or [])
+
+
+def suspend_component(state: dict[str, Any], component: str) -> bool:
+    """Adds a component to the suspended ones. It can only ADD (the action only reduces risk). Returns True if new."""
+    current = suspended_components(state)
+    if component in current:
+        return False
+    state["suspended_components"] = current + [component]
+    return True
 
 
 def load_state(path: Path) -> dict[str, Any]:

@@ -148,6 +148,13 @@ BAD_CASES: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
     ("compare unmatched above 100", lambda c: c["settings"]["compare"].update(max_unmatched_pct=150)),
     ("compare negative gap", lambda c: c["settings"]["compare"].update(max_gap_pct=-1)),
     ("compare non-integer sessions", lambda c: c["settings"]["compare"].update(min_tracking_sessions=2.5)),
+    ("kill without section", lambda c: c["settings"].pop("kill")),
+    ("kill multiple below 1", lambda c: c["settings"]["kill"].update(kill_multiple=0.9)),
+    ("kill watch fraction 1", lambda c: c["settings"]["kill"].update(watch_fraction=1)),
+    ("kill watch fraction 0", lambda c: c["settings"]["kill"].update(watch_fraction=0)),
+    ("kill excess above 100", lambda c: c["settings"]["kill"].update(anomaly_stop_excess_pct=120)),
+    ("kill window not integer", lambda c: c["settings"]["kill"].update(anomaly_window_trades=2.5)),
+    ("kill sessions zero", lambda c: c["settings"]["kill"].update(watch_to_active_sessions=0)),
     ("scheduler tick below poll", lambda c: c["settings"]["scheduler"].update(poll_minutes=15, tick_minutes=10)),
 ]
 

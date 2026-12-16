@@ -188,3 +188,11 @@ compare:                       # paper against backtest (prompt 16.2): threshold
   max_unmatched_pct: 10        # trades without a counterpart, in % of all trades compared
   max_gap_pct: 2               # cumulative return gap paper - backtest, in percentage points
   min_tracking_sessions: 20    # below this number of daily differences the tracking error is not computed
+
+kill:                          # shut-off thresholds and states (prompt 17.1): EXAMPLES decided in advance, never changed after a loss
+  kill_multiple: 1.5           # threshold of a satellite = this multiple x its worst tested drawdown (prompt 12.5)
+  watch_fraction: 0.6          # fraction of the threshold at which a component goes under observation
+  anomaly_window_trades: 10    # last closed trades examined for the share of exits by stop
+  anomaly_stop_excess_pct: 30  # percentage points above the stop share seen in the backtest
+  reselect_exclusion_quarters: 2   # consecutive quarters out of the selection method before the reason «reselection»
+  watch_to_active_sessions: 20     # consecutive sessions without any active reason before «observation -> active» is proposed
