@@ -24,6 +24,7 @@ import json
 import os
 import shutil
 import tempfile
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +57,7 @@ def empty_state() -> dict[str, Any]:
         "pending_orders": [],         # order ledger (write-ahead)
         "counters": {},               # counters of prompts 15.x (consecutive blocks, errors)
         "suspended_components": [],   # components with no NEW entries (prompt 17.1): added automatically, never removed
+        "ramp": {},                   # gradual entry (prompt 17.2): {component: {factor, start_date, sessions}}
     }                                 # automatically: only the manual command of prompt 17.3 may remove one
 
 
@@ -89,6 +91,20 @@ def validate_state(state: Any) -> dict[str, Any]:
     suspended = state.get("suspended_components", [])
     if not isinstance(suspended, list) or not all(isinstance(x, str) and x for x in suspended):
         raise StateError("Field «suspended_components» must be a list of component names.")
+    ramp = state.get("ramp", {})
+    if not isinstance(ramp, dict):
+        raise StateError("Field «ramp» must be an object {component: {factor, start_date, sessions}}.")
+    for comp, r in ramp.items():
+        ok = (isinstance(r, dict) and isinstance(r.get("factor"), (int, float)) and not isinstance(r.get("factor"), bool)
+              and 0 < r["factor"] <= 1 and _non_negative_int(r.get("sessions")) and r["sessions"] > 0)
+        if ok:
+            try:
+                pd_date = date.fromisoformat(str(r.get("start_date")))
+                ok = pd_date is not None
+            except ValueError:
+                ok = False
+        if not ok:
+            raise StateError(f"Gradual entry of {comp!r} not valid (factor in (0, 1], sessions > 0 and start_date YYYY-MM-DD).")
     seen: set[tuple[str, str]] = set()
     for i, p in enumerate(state["positions"]):
         if not isinstance(p, dict):
@@ -145,6 +161,35 @@ def suspend_component(state: dict[str, Any], component: str) -> bool:
         return False
     state["suspended_components"] = current + [component]
     return True
+
+
+def set_ramp(state: dict[str, Any], component: str, factor: float, start_date: str, sessions: int) -> None:
+    """Records the gradual entry of a component (prompt 17.2). The factor can only REDUCE the size (0 < factor <= 1).
+
+    It is written once, by scripts/apply_rotation.py. The pipeline only READS it: the sessions already used are
+    derived from the dates of the data, so nothing is written during the cycles (and a repeated run of the same
+    day cannot consume two sessions).
+    """
+    if not 0 < float(factor) <= 1:
+        raise StateError("The gradual-entry factor must be greater than 0 and at most 1: it can only reduce the size.")
+    if int(sessions) <= 0:
+        raise StateError("The gradual-entry sessions must be a positive integer.")
+    date.fromisoformat(start_date)
+    state.setdefault("ramp", {})[component] = {"factor": float(factor), "start_date": start_date, "sessions": int(sessions)}
+
+
+def ramp_factor(entry: dict[str, Any] | None, index: Any, as_of: Any) -> float:
+    """Size factor of a component on the decision date as_of: 1.0 when there is no ramp or it is over.
+
+    The ramp applies to the first «sessions» decision dates AFTER start_date (and to the start day itself, to be
+    safe). The sessions are counted on the dates of the data (index), so the result is a pure function of the
+    state and the data: same inputs, same factor, however many times the cycle runs in a day.
+    """
+    if not entry:
+        return 1.0
+    start = str(entry["start_date"])
+    used = sum(1 for d in index if start < str(d.date()) <= str(as_of.date()))
+    return float(entry["factor"]) if used <= int(entry["sessions"]) else 1.0
 
 
 def load_state(path: Path) -> dict[str, Any]:

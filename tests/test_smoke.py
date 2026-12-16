@@ -155,6 +155,11 @@ BAD_CASES: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
     ("kill excess above 100", lambda c: c["settings"]["kill"].update(anomaly_stop_excess_pct=120)),
     ("kill window not integer", lambda c: c["settings"]["kill"].update(anomaly_window_trades=2.5)),
     ("kill sessions zero", lambda c: c["settings"]["kill"].update(watch_to_active_sessions=0)),
+    ("rotation without section", lambda c: c["settings"].pop("rotation")),
+    ("rotation factor above 1", lambda c: c["settings"]["rotation"].update(entry_size_factor=1.5)),
+    ("rotation factor zero", lambda c: c["settings"]["rotation"].update(entry_size_factor=0)),
+    ("rotation sessions not integer", lambda c: c["settings"]["rotation"].update(ramp_sessions=2.5)),
+    ("rotation sessions zero", lambda c: c["settings"]["rotation"].update(ramp_sessions=0)),
     ("scheduler tick below poll", lambda c: c["settings"]["scheduler"].update(poll_minutes=15, tick_minutes=10)),
 ]
 

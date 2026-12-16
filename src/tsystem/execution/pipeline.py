@@ -20,6 +20,7 @@ from typing import Any
 import pandas as pd
 
 from tsystem.analysis.regimes import regime_table
+from tsystem.execution import state as st
 from tsystem.portfolio.allocation import SignalFunctions, assemble_components, needed_tickers
 from tsystem.risk.limits import apply_limits
 
@@ -137,6 +138,23 @@ def _cap_suspended(requested: dict[str, Any], holdings: dict[str, Any] | None, s
     return {"core": requested["core"], "sleeves": sleeves}
 
 
+def _apply_ramp(requested: dict[str, Any], ramp: dict[str, Any], index: pd.DatetimeIndex, day: pd.Timestamp,
+                messages: list[str]) -> dict[str, Any]:
+    """Gradual entry (prompt 17.2): the weights of a new sleeve are multiplied by a factor <= 1 for a few sessions.
+
+    It can only REDUCE the size. Pure: the sessions used are counted on the dates of the data.
+    """
+    sleeves = {k: dict(v) for k, v in requested["sleeves"].items()}
+    for ident, entry in ramp.items():
+        if ident not in sleeves:
+            continue
+        factor = min(1.0, st.ramp_factor(entry, index, day))
+        if factor < 1.0:
+            sleeves[ident] = {t: float(w) * factor for t, w in sleeves[ident].items()}
+            messages.append(f"{ident} is in gradual entry: size x {factor:g}.")
+    return {"core": requested["core"], "sleeves": sleeves}
+
+
 def _explain(requested: dict[str, Any], approved: dict[str, Any],
              regimes: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
     """One plain-English line per ticker of each component: weight requested, approved and regime."""
@@ -184,6 +202,10 @@ def compute_target_weights(as_of: date | pd.Timestamp | str, data: dict[str, pd.
     equity = (equity_state or {}).get("equity_today")
     holdings = _holdings(state, closes, equity)
     messages = list(messages)
+    ramp = state.get("ramp") or {}
+    if ramp:
+        index = next(iter(cut.values())).index
+        requested = _apply_ramp(requested, ramp, index, day, messages)
     suspended = [c for c in state.get("suspended_components", []) if isinstance(c, str)]
     if suspended:
         requested = _cap_suspended(requested, holdings, suspended, messages)

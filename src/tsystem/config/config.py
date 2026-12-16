@@ -183,6 +183,14 @@ def _validate_kill(c: dict[str, Any]) -> None:
         _positive_int(_require(c, name, "kill"), f"kill.{name}")
 
 
+def _validate_rotation(c: dict[str, Any]) -> None:
+    """The «rotation» section (prompt 17.2): the gradual entry can only REDUCE the size, never increase it."""
+    factor = _number(_require(c, "entry_size_factor", "rotation"), "rotation.entry_size_factor")
+    if not 0 < factor <= 1:
+        raise ConfigError("«rotation.entry_size_factor» must be greater than 0 and at most 1 (it can only reduce the size).")
+    _positive_int(_require(c, "ramp_sessions", "rotation"), "rotation.ramp_sessions")
+
+
 def _positive_int(value: Any, name: str) -> int:
     """Checks that the value is an integer greater than zero."""
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -411,6 +419,7 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     _validate_scheduler(_require(s, "scheduler", "settings"))
     _validate_compare(_require(s, "compare", "settings"))
     _validate_kill(_require(s, "kill", "settings"))
+    _validate_rotation(_require(s, "rotation", "settings"))
     if not isinstance(s["backtest"]["whole_shares"], bool):
         raise ConfigError("«backtest.whole_shares» must be true or false.")
     m = s["metrics"]

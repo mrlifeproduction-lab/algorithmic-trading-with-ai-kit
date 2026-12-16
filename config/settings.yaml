@@ -196,3 +196,7 @@ kill:                          # shut-off thresholds and states (prompt 17.1): E
   anomaly_stop_excess_pct: 30  # percentage points above the stop share seen in the backtest
   reselect_exclusion_quarters: 2   # consecutive quarters out of the selection method before the reason «reselection»
   watch_to_active_sessions: 20     # consecutive sessions without any active reason before «observation -> active» is proposed
+
+rotation:                      # bench and rotation (prompt 17.2): EXAMPLES decided in advance, never changed after a loss
+  entry_size_factor: 0.5       # gradual entry: the new sleeve starts with this fraction of its normal size
+  ramp_sessions: 10            # number of sessions during which the gradual entry applies
