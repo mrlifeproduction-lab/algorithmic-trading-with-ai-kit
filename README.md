@@ -12,7 +12,7 @@ The software can be downloaded and installed on its own, and the trading system 
 
 ## Download the software
 
-- Latest release (zip file): <https://github.com/mrlifeproduction-lab/trading-algoritmico-ia-kit/releases/latest>
+- Latest release (zip file): <https://github.com/mrlifeproduction-lab/algorithmic-trading-with-ai-kit/releases/latest>
 
 Every setting and every function is explained in the book.
 
