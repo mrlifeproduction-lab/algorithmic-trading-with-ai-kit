@@ -69,6 +69,10 @@ Paths relative to `src/tsystem/`. Each module has a single responsibility and a 
 | M | `monitoring/alerts.py` | alerts | events → messages |
 | M | `monitoring/report.py` | static HTML reports | results → reports |
 | M | `monitoring/compare.py` | paper / backtest comparison | two series → deviations |
+| M | `web/server.py` | local web server: 127.0.0.1 only, Host and session-token checks, standard library only | requests → pages and JSON |
+| M | `web/data.py` | read-only view of the system for the pages; never returns the values of `.env` | files → JSON |
+| M | `web/commands.py` | the FIXED list of scripts the page can run, one at a time, no shell | button → script output |
+| M | `web/settings_edit.py` | edit of a few settings keeping the YAML comments; settings.yaml is read only once change control has a baseline | form → YAML |
 | A | `learning/kill_lines.py` | switch-off thresholds and states | metrics → state |
 | A | `learning/bench.py` | bench and replacement | candidates → replacements |
 | A | `learning/change_log.py` | change log | changes → `docs/change_log.md` |
@@ -79,10 +83,11 @@ Paths relative to `src/tsystem/`. Each module has a single responsibility and a 
 
 ```
 CLAUDE.md · README.md · requirements.txt · .env (by hand, never versioned) · .env.example · .gitignore
+Start-Trading-System.bat / .command (double-click start of the local web interface)
 config/   settings.yaml · strategies.yaml · risk.yaml
 data/     raw/ · processed/ · operational/ · import/
 src/tsystem/  config · data · analysis · signals · strategies · portfolio · risk
-              backtest · execution · monitoring · learning
+              backtest · execution · monitoring · learning · web
 scripts/  tests/  reports/  logs/  state/  docs/  prompts/
 ```
 
