@@ -409,9 +409,11 @@ def test_launchers_exist_and_are_well_formed():
     assert b"\r\n" in bat and b"\n" not in bat.replace(b"\r\n", b""), "the Windows launcher must use CRLF line ends"
     text = bat.decode("utf-8")
     assert "scripts\\run_web.py" in text and ".venv\\Scripts\\python.exe" in text and "pause" in text
+    assert "-m venv .venv" in text and "pip install -r requirements.txt" in text     # first start prepares everything
     sh = ROOT / "Start-Trading-System.command"
     body = sh.read_text(encoding="utf-8")
     assert body.startswith("#!/bin/bash") and "scripts/run_web.py" in body and "\r" not in body
+    assert "-m venv .venv" in body and "pip install -r requirements.txt" in body
     assert sh.stat().st_mode & 0o111, "the Mac launcher must be executable"
 
 
