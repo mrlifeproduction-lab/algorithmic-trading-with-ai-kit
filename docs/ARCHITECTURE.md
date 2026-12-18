@@ -13,7 +13,7 @@
 1. A single source of signals: backtest and paper use the same code.
 2. Decision at the close of the bar, execution at the next open.
 3. The risk layer can only reduce orders and positions, never increase them.
-4. Paper by default: the code refuses any mode other than paper.
+4. Paper by default. Live (real money) exists only through the protected activation of docs/decisions/live_mode.md and is switched off at every start of the interface.
 5. The keys live only in the `.env` file, never in chat, in the logs or in the repository.
 6. Every order is idempotent: it has a unique identifier built from date, ticker, side and strategy.
 7. Fail-safe: when in doubt, do not trade and warn.
@@ -75,6 +75,8 @@ Paths relative to `src/tsystem/`. Each module has a single responsibility and a 
 | M | `web/broker_edit.py` | the Broker page: writes the Alpaca PAPER keys to `.env` (values never returned or logged, BROKER_PAPER always true, key that looks live refused) | page → .env |
 | M | `web/mode_edit.py` | the PAPER TRADING / GO LIVE switch of the interface; all rules in `execution/trading_mode.py` | page → state/trading_mode.json |
 | M | `strategies/plugins.py` | loader of the strategies written by the reader (`strategies/<id>/`): card, code reading, look-ahead test | folder → loadable strategies |
+| E | `scripts/adopt_strategy.py` + registry type `custom:<id>` (`strategies/registry.py`, `strategies/sleeves.py`) | a folder strategy enters the registry as an off candidate bound to the fingerprint of its code; once switched on it runs through the same pipeline, risk module and change control as the built-in types | strategies/<id>/ → config/strategies.yaml → signals, backtest and cycle |
+| M | `strategies/custom_indicators.py`, `signals/custom.py`, `signals/catalog.py` | indicators written by the reader (`indicators/<id>/`): same three checks as the strategies; a strategy calls `indicator("id", df)` and its fingerprint includes the indicators it uses; the catalog lists the 18 built in for the interface | indicator folder → loadable indicator → strategy |
 | M | `signals/library.py` | indicators for your own strategies: oscillators, volumes, trend, volatility; only past data | prices → indicator |
 | E | `scripts/run_strategy.py` | backtest of ONE strategy of `strategies/` on the selection window only; logs one attempt in experiments.csv | strategy folder + prices → reports/strategy_<id>_*.csv |
 | E | `execution/trading_mode.py` | paper by default; live only after disclaimer + phrase + live keys + recent full preflight; tighter limits in live; every doubt is paper | state/trading_mode.json, preflight_last.json → mode, limits |

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Starts the local web interface of the trading system (paper trading only).
+# Starts the local web interface of the trading system (it always starts in paper trading).
 # Double-click this file. A Terminal window opens: keep it open while you use the page.
 cd "$(dirname "$0")" || exit 1
 

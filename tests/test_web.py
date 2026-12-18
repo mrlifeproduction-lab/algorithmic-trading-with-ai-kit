@@ -319,7 +319,7 @@ def test_the_page_and_the_static_files(running):
 
 def test_every_get_answer_is_valid_json_and_has_no_secret(running):
     app, _ = running
-    for path in ("/api/overview", "/api/commands", "/api/settings", "/api/jobs"):
+    for path in ("/api/overview", "/api/commands", "/api/settings", "/api/jobs", "/api/indicators"):
         status, headers, raw = call(app, "GET", path)
         assert status == 200 and "application/json" in headers["Content-Type"], path
         assert FAKE_SECRET.encode() not in raw, path

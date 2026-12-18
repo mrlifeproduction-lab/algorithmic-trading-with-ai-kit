@@ -1,4 +1,4 @@
-# Project rules — Algorithmic trading system (research and paper trading only)
+# Project rules — Algorithmic trading system (research and paper trading by default)
 
 ## Purpose
 Build, test and monitor a trading system in Python on daily bars. The system trades in paper trading by default; live trading exists only through the protected activation of rule 4. The working method is SISTEMA: Structure, Investigation, Strategy, Test, Execution, Monitoring, Learning. The architecture is in docs/ARCHITECTURE.md: it must be respected.

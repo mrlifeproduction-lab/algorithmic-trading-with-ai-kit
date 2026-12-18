@@ -8,6 +8,7 @@ const ICONS = {
   run: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2.4" fill="var(--bg)"/><circle cx="15" cy="17" r="2.4" fill="var(--bg)"/></svg>',
   reports: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><polyline points="14 3 14 8 19 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/></svg>',
+  indicators: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18"/><path d="M5 20V10"/><path d="M10 20V4"/><path d="M15 20v-8"/><path d="M20 20V7"/></svg>',
   help: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7"/><line x1="12" y1="17" x2="12" y2="17.01"/></svg>',
   strategies: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/></svg>',
   broker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3"/><path d="M16 7l3 3"/><path d="M14 9l2 2"/></svg>',
@@ -25,6 +26,7 @@ const PAGES = [
   { id: "overview", label: "Overview", title: "Overview", sub: "Your paper account at a glance" },
   { id: "run", label: "Run", title: "Run", sub: "Checks, data and daily cycles with one click" },
   { id: "strategies", label: "Strategies", title: "Strategies", sub: "The strategies in your strategies/ folder" },
+  { id: "indicators", label: "Indicators", title: "Indicators", sub: "What a strategy can use: built into the kit and your own" },
   { id: "broker", label: "Broker", title: "Broker", sub: "Connect your Alpaca paper account" },
   { id: "settings", label: "Settings", title: "Settings", sub: "The few values you can change here" },
   { id: "reports", label: "Reports", title: "Reports", sub: "Everything the system has written for you" },
@@ -409,15 +411,72 @@ function renderStrategies(s) {
       h("div", { class: "muted meta", text: `Tickers: ${(i.tickers || []).join(", ") || "—"}` }),
       h("div", { class: "muted meta", text: `Parameters: ${params}` }),
       i.problems.length ? h("ul", { class: "problems" }, i.problems.map((x) => h("li", { text: x }))) : "",
+      registryLine(i),
       h("div", { class: "row" }, h("span", { class: "mono muted", text: i.fingerprint ? `fingerprint ${i.fingerprint.slice(0, 12)}` : "" }),
-        h("button", { class: "btn primary small", text: "Backtest", disabled: !i.loadable, onclick: () => askBacktest(i) })));
+        h("span", { class: "btns" },
+          !i.registry ? h("button", { class: "btn small", text: "Add to registry", disabled: !i.loadable, onclick: () => askCommand("strategy_adopt", i, "Add to the registry: " + i.name, "Add as candidate") }) : "",
+          i.registry && i.registry.in_sync ? h("button", { class: "btn small", text: "Validation funnel", onclick: () => askCommand("strategy_funnel", i, "Validation funnel: " + i.name, "Run the funnel") }) : "",
+          h("button", { class: "btn primary small", text: "Backtest", disabled: !i.loadable, onclick: () => askBacktest(i) }))));
   })));
   return out;
+}
+function registryLine(i) {
+  const r = i.registry;
+  if (!r) return h("div", { class: "muted meta", text: "Registry: not added. It cannot enter the account until you add it and it passes the validation." });
+  if (!r.in_sync) return h("div", { class: "meta danger-text", text: `Registry: ${r.state}. The files changed after they were added: it will be refused if switched on. A change of rules is a NEW strategy: copy the folder under a new id.` });
+  const on = r.enabled && ["active", "observation", "review"].includes(r.state);
+  return h("div", { class: "muted meta", text: `Registry: ${r.state}, ${on ? "switched ON (it trades in the account)" : "switched off (it does not trade)"}. To change the state: validation funnel, then a written proposal in the terminal (docs/strategy_format.md).` });
+}
+function askCommand(commandId, i, title, label) {
+  const info = (state.commands || []).find((c) => c.id === commandId);
+  modal({ title, confirmLabel: label, body: h("p", { text: info ? info.confirm : "Continue?" }),
+    onConfirm: async () => { try { await startJob({ id: commandId }, { id: i.id }); } catch (err) { toast(err.message, true); return false; } } });
 }
 function askBacktest(i) {
   modal({ title: `Backtest: ${i.name}`, confirmLabel: "Run backtest",
     body: h("p", { text: "This simulates the strategy on the selection window, with costs, and records one attempt in docs/experiments.csv. The locked window is not read and the strategy stays a candidate. A result here proves nothing yet." }),
     onConfirm: async () => { try { await startJob({ id: "strategy_backtest" }, { id: i.id }); } catch (err) { toast(err.message, true); return false; } } });
+}
+
+const CATEGORY_LABELS = { trend: "Trend", oscillator: "Oscillators", volatility: "Volatility and bands", volume: "Volume", other: "Other" };
+function renderIndicators(d) {
+  const out = h("div", { class: "stack" });
+  out.append(banner("info", "How it works",
+    "A strategy imports the built-in indicators directly, and calls the ones of your indicators/ folder with indicator(\"name\", df). "
+    + "Ask Claude to write a new indicator (the book has the prompt), copy its folder into indicators/ and press «Load / refresh»: it appears here, and strategies can use it. "
+    + "An indicator that is accepted is NOT validated: it only reads the prices and it makes no decision."));
+  out.append(h("p", { class: "muted", text: `${d.count} indicators: ${d.builtin.length} built in, ${d.custom.length} in your folder (${d.custom_loadable} accepted).` }));
+  out.append(h("h2", { text: "Your indicators" }));
+  if (!d.custom.length) out.append(empty("No indicator in your folder", "Copy an indicator folder into indicators/ and press Load / refresh."));
+  else out.append(h("div", { class: "cmd-grid" }, d.custom.map((i) => {
+    const params = Object.entries(i.params || {}).map(([k, v]) => `${k} = ${v}`).join(" · ") || "no parameters";
+    return h("div", { class: "cmd" },
+      h("div", { class: "row" }, h("h3", { text: i.name }), h("span", {}, tag(i.kind === "demo" ? "demo" : "yours", ""), " ", i.loadable ? tag("accepted", "ok") : tag("rejected", "bad"))),
+      h("p", { text: i.description }),
+      h("div", { class: "mono muted meta", text: `id: ${i.id} · ${CATEGORY_LABELS[i.category] || i.category}` }),
+      h("div", { class: "muted meta", text: `Parameters: ${params}` }),
+      h("div", { class: "muted meta", text: `Columns: ${(i.outputs || []).join(", ") || "one series"}` }),
+      h("div", { class: "muted meta", text: `Used by: ${(i.used_by || []).join(", ") || "no strategy yet"}` }),
+      i.problems.length ? h("ul", { class: "problems" }, i.problems.map((x) => h("li", { text: x }))) : "",
+      h("div", { class: "mono muted", text: i.fingerprint ? `fingerprint ${i.fingerprint.slice(0, 12)}` : "" }));
+  })));
+  out.append(h("h2", { text: "Built into the kit" }));
+  const cats = ["trend", "oscillator", "volatility", "volume", "other"];
+  cats.forEach((c) => {
+    const items = d.builtin.filter((i) => i.category === c);
+    if (!items.length) return;
+    out.append(h("h3", { class: "muted", text: `${CATEGORY_LABELS[c]} (${items.length})` }));
+    out.append(h("div", { class: "cmd-grid" }, items.map((i) => {
+      const params = Object.entries(i.params || {}).map(([k, v]) => (v === null ? `${k} (you choose it)` : `${k} = ${v}`)).join(" · ") || "no parameters";
+      return h("div", { class: "cmd" },
+        h("div", { class: "row" }, h("h3", { text: i.name }), tag("built in", "")),
+        h("p", { text: i.description }),
+        h("div", { class: "muted meta", text: `Needs: ${(i.inputs || []).join(", ")}` }),
+        h("div", { class: "muted meta", text: `Parameters: ${params}` }),
+        h("div", { class: "mono muted meta", text: i.import }));
+    })));
+  });
+  return out;
 }
 
 function renderBroker(b) {
@@ -534,7 +593,7 @@ function renderHelp() {
 /* ------------------------------------------------------------------ shell and routing */
 function shell() {
   const nav = h("nav", { class: "nav", "aria-label": "Main" }, PAGES.map((p) => h("button", { "data-page": p.id, onclick: () => go(p.id) }, h("span", { html: ICONS[p.id] }), h("span", { class: "lbl", text: p.label }))));
-  const side = h("header", { class: "side" }, h("div", { class: "brand" }, h("div", { class: "brand-mark", text: "TS" }), h("div", {}, h("div", { class: "brand-name", text: "Trading System" }), h("div", { class: "brand-sub", text: "Algorithmic trading with AI" }))), nav,
+  const side = h("header", { class: "side" }, h("div", { class: "brand" }, h("div", { class: "brand-mark", text: "TS" }), h("div", {}, h("div", { class: "brand-name", text: BOOK.title }), h("div", { class: "brand-sub", text: "by " + BOOK.author + " · companion trading system" }))), nav,
     h("div", { class: "tools", id: "tools" }));
   const strip = h("div", { class: "ticker", id: "ticker" });
   const main = h("main", { class: "main", id: "main" });
@@ -566,14 +625,15 @@ async function render() {
   const refreshBtn = h("button", { class: "btn small", html: ICONS.refresh + " Refresh", onclick: () => refresh(false) });
   try { state.modeInfo = await api("/api/mode"); state.mode = state.modeInfo.mode; } catch (err) { state.mode = "paper"; }
   paintTools(state.overview);
-  const head = h("div", { class: "top" }, h("div", {}, h("h1", { text: page.title }), h("div", { class: "sub", text: page.sub })), h("div", { class: "acts" }, page.id === "overview" || page.id === "reports" ? refreshBtn : page.id === "strategies" ? h("button", { class: "btn small", html: ICONS.refresh + " Load / refresh", onclick: () => refresh(false) }) : ""));
+  const head = h("div", { class: "top" }, h("div", {}, h("h1", { text: page.title }), h("div", { class: "sub", text: page.sub })), h("div", { class: "acts" }, page.id === "overview" || page.id === "reports" ? refreshBtn : page.id === "strategies" || page.id === "indicators" ? h("button", { class: "btn small", html: ICONS.refresh + " Load / refresh", onclick: () => refresh(false) }) : ""));
   const liveBar = state.mode === "live" ? banner("bad", "LIVE MODE: REAL MONEY", "Orders sent from this system now use your real account, with tighter limits. Press PAPER TRADING to go back.") : "";
   main.replaceChildren(head, liveBar, h("div", { class: "muted", text: "Loading…" }));
   try {
     let content;
     if (page.id === "overview" || page.id === "reports") { state.overview = state.sample && page.id === "overview" ? Object.assign(sampleOverview(), { sample: true, mode: state.mode }) : await api("/api/overview"); paintTools(state.overview); content = page.id === "overview" ? renderOverview(state.overview) : renderReports(state.overview); }
     else if (page.id === "run") { paintTools(state.overview); if (!state.commands) state.commands = (await api("/api/commands")).commands; content = renderRun(); }
-    else if (page.id === "strategies") { state.strategies = await api("/api/strategies"); content = renderStrategies(state.strategies); }
+    else if (page.id === "strategies") { if (!state.commands) state.commands = (await api("/api/commands")).commands; state.strategies = await api("/api/strategies"); content = renderStrategies(state.strategies); }
+    else if (page.id === "indicators") { content = renderIndicators(await api("/api/indicators")); }
     else if (page.id === "broker") { content = renderBroker(await api("/api/broker")); }
     else if (page.id === "settings") { state.settings = await api("/api/settings").catch((e) => ({ error: e.message })); content = state.settings.error ? banner("bad", "Settings not available", state.settings.error) : renderSettings(state.settings); }
     else content = renderHelp();

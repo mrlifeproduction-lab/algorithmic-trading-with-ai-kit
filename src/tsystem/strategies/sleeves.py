@@ -13,10 +13,36 @@ import pandas as pd
 
 from tsystem.signals.rules import breakout_signal, dip_buy_signal
 
-SIGNAL_FUNCTIONS: dict[str, Callable[[pd.DataFrame, dict[str, Any]], pd.DataFrame]] = {
+class _SignalFunctions(dict):
+    """The explicit map type → function, plus the types «custom:<id>» that point to a checked folder strategy.
+
+    The folder strategy is the SAME function in backtest and paper (rule 1). A custom type that does not pass the
+    loader checks is not in the map: it raises the same clear error as an unwritten type, never a fallback."""
+
+    def _custom(self, key: object):
+        from tsystem.strategies import plugins
+        if not (isinstance(key, str) and key.startswith(plugins.CUSTOM_PREFIX)):
+            return None
+        try:
+            plugin = plugins.get_plugin(key[len(plugins.CUSTOM_PREFIX):])
+        except plugins.PluginError:
+            return None
+        return plugin.signal_function() if plugin.loadable else None
+
+    def __contains__(self, key: object) -> bool:
+        return dict.__contains__(self, key) or self._custom(key) is not None
+
+    def __missing__(self, key: str):
+        function = self._custom(key)
+        if function is None:
+            raise KeyError(key)
+        return function
+
+
+SIGNAL_FUNCTIONS: dict[str, Callable[[pd.DataFrame, dict[str, Any]], pd.DataFrame]] = _SignalFunctions({
     "dip_buy": dip_buy_signal,
     "breakout": breakout_signal,
-}
+})
 
 
 @dataclass

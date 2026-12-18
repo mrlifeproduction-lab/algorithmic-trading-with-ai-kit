@@ -1,0 +1,14 @@
+id: demo_adx_trend
+name: Demo - follow a strong trend (ADX, custom indicator)
+description: >-
+  TEACHING EXAMPLE, NOT VALIDATED. Shows how a strategy uses an indicator of the indicators/ folder (demo_adx). Buys
+  when the trend is strong (ADX above 25) and the upward pressure beats the downward one (+DI above -DI); exits when
+  the trend weakens (ADX below 20) or the downward pressure wins. Not a recommendation and no result has been measured.
+kind: demo
+indicators: [demo_adx]
+tickers: [SPY, QQQ]
+params:
+  adx_n: 14
+  enter_above: 25
+  exit_below: 20
+stop_pct: 5

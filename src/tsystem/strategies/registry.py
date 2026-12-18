@@ -1,7 +1,9 @@
 """Registry of the strategies: reads and validates config/strategies.yaml (prompt 9.1).
 
 Format: one `core` entry (only one) and a `sleeves` list.
-Allowed types: core, dip_buy, breakout, screener.
+Allowed types: core, dip_buy, breakout, screener and «custom:<id>» (a strategy of the strategies/ folder, see
+docs/strategy_format.md). A custom sleeve carries the fingerprint of its code («code_fingerprint»): if the folder
+changes, the sleeve is refused while it is switched on (rule 9: a change of rules is a NEW strategy).
 Allowed states: candidate, active, observation, review, out.
 Optional field of the sleeves: bench (prompt 13.2), true allowed only with enabled: false.
 """
@@ -10,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from tsystem.signals.rules import REQUIRED_PARAMETERS
+from tsystem.strategies import plugins
 from tsystem.strategies.core import CoreStrategy
 from tsystem.strategies.sleeves import SleeveStrategy
 
@@ -46,13 +49,41 @@ def _validate_core(core: dict[str, Any], universe: set[str]) -> None:
         raise RegistryError("Core: «trend_buffer_pct» must be a non-negative number.")
 
 
+def _validate_custom(s: dict[str, Any], ident: str, kind: str) -> None:
+    """A sleeve of type custom:<id>: well-formed, and, when switched on, the folder must be the one that was adopted."""
+    folder_id = kind[len(plugins.CUSTOM_PREFIX):]
+    if not plugins.ID_PATTERN.match(folder_id):
+        raise RegistryError(f"{ident}: «{kind}» does not name a valid strategy folder.")
+    declared = s.get("code_fingerprint")
+    if not isinstance(declared, str) or not plugins.FINGERPRINT_PATTERN.match(declared):
+        raise RegistryError(f"{ident}: a custom strategy needs «code_fingerprint» (64 hex characters): adopt it with "
+                            "scripts/adopt_strategy.py.")
+    for name, value in (s.get("params") or {}).items():
+        if not _numeric(value):
+            raise RegistryError(f"{ident}: the parameter «{name}» must be a number, found {value!r}.")
+    if not s.get("enabled"):
+        return                      # a candidate that is off is not read: nothing here can trade
+    plugin = plugins.get_plugin(folder_id)
+    if not plugin.loadable:
+        raise RegistryError(f"{ident}: the strategy folder does not pass the checks, so it cannot be switched on: "
+                            + "; ".join(plugin.problems))
+    if plugin.fingerprint != declared:
+        raise RegistryError(f"{ident}: the files of strategies/{folder_id} are not the ones that were adopted "
+                            "(card.yaml or strategy.py changed). Nothing trades with it. A change of rules is a NEW "
+                            "strategy: copy the folder under a new id and adopt that one (rule 9).")
+
+
 def _validate_sleeve(s: dict[str, Any], universe: set[str]) -> None:
     ident = s.get("id")
     if not ident or " " in str(ident):
         raise RegistryError(f"Sleeve without a valid id (a short name without spaces is needed): {s!r}.")
     kind = s.get("type")
-    if kind not in TYPES - {"core"}:
-        raise RegistryError(f"{ident}: type «{kind}» not allowed. Allowed: breakout, dip_buy, screener.")
+    custom = isinstance(kind, str) and kind.startswith(plugins.CUSTOM_PREFIX)
+    if not custom and kind not in TYPES - {"core"}:
+        raise RegistryError(f"{ident}: type «{kind}» not allowed. Allowed: breakout, dip_buy, screener, "
+                            "custom:<strategy id>.")
+    if custom:
+        _validate_custom(s, ident, kind)
     state = s.get("state")
     if state not in STATES:
         raise RegistryError(f"{ident}: state «{state}» not allowed. Allowed: {', '.join(sorted(STATES))}.")

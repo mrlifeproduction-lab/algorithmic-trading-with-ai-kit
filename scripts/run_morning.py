@@ -6,7 +6,7 @@ Usage:  python scripts/run_morning.py [--dry-run] [--force] [--date YYYY-MM-DD] 
           completed and the previous evening cycle is present; otherwise print «not due: <reason>» and exit 0.
 
 Exit codes: 0 ok / nothing to do / already done / already running; 2 blocked for safety; 3 unexpected error.
-It works only on the PAPER account.
+It works on the account of the current mode: PAPER unless you switched GO LIVE on (docs/decisions/live_mode.md).
 """
 from __future__ import annotations
 

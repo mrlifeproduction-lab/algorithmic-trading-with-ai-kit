@@ -93,3 +93,26 @@ def test_run_strategy_missing_data_is_a_clear_error(tmp_path, capsys):
     shutil.rmtree(root / "data" / "processed")
     assert rs.main(["--id", "demo_rsi2_dip"], root=root) == 1
     assert "data/processed" in capsys.readouterr().out
+
+
+def test_registry_state_is_shown_and_the_adopt_and_funnel_commands_are_fixed(tmp_path):
+    root = make_project(tmp_path)
+    pl.use_root(root)
+    try:
+        assert web_data.strategies(root)["items"][0]["registry"] is None
+        import adopt_strategy
+        adopt_strategy.adopt(root, "demo_rsi2_dip")
+        item = web_data.strategies(root)["items"][0]
+        assert item["registry"] == {"sleeve": "demo_rsi2_dip", "state": "candidate", "enabled": False, "in_sync": True}
+        (root / "strategies" / "demo_rsi2_dip" / "strategy.py").write_text(
+            (root / "strategies" / "demo_rsi2_dip" / "strategy.py").read_text(encoding="utf-8") + "\n# edited\n", encoding="utf-8")
+        assert web_data.strategies(root)["items"][0]["registry"]["in_sync"] is False   # shown, never hidden
+        assert "fingerprint" not in repr(web_data.strategies(root)["items"][0]["registry"])
+    finally:
+        pl.use_root(None)
+    by_id = {c.id: c for c in cm.COMMANDS}
+    for ident, script, flag in (("strategy_adopt", "scripts/adopt_strategy.py", "--id"), ("strategy_funnel", "scripts/run_funnel.py", "--strategy")):
+        c = by_id[ident]
+        assert c.script == (script,) and c.level == "write" and c.params[0].flag == flag and c.params[0].pattern
+        assert (ROOT / script).is_file()
+    assert "NEVER reads the locked window" in by_id["strategy_funnel"].confirm

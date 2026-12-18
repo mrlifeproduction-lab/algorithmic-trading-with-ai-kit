@@ -237,3 +237,5 @@ input.changed { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(47, 111, 2
 .conds li.bad b { color: var(--red); }
 .check { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-weight: 600; }
 .danger-text { color: var(--red); font-weight: 600; }
+
+.btns { display: inline-flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }

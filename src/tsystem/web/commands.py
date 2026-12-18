@@ -98,6 +98,22 @@ COMMANDS: tuple[Command, ...] = (
                     "The locked window is not read and the strategy stays a candidate. Continue?",
             params=(Param("id", "Strategy", "The id of the strategy (the name of its folder).", "flag", "--id", 3,
                           r"[a-z][a-z0-9_]{2,47}"),)),
+    Command("strategy_adopt", "Strategies", "Add one of your strategies to the registry",
+            "Writes the strategy into config/strategies.yaml as a CANDIDATE that is switched OFF, bound to the fingerprint of its files. It does not trade.",
+            ("scripts/adopt_strategy.py",), level="write",
+            confirm="This adds the strategy to config/strategies.yaml as a candidate that is switched off. It will not trade. "
+                    "If change control is already active the script refuses and tells you which proposal to write first. Continue?",
+            params=(Param("id", "Strategy", "The id of the strategy (the name of its folder).", "flag", "--id", 3,
+                          r"[a-z][a-z0-9_]{2,47}"),)),
+    Command("strategy_funnel", "Strategies", "Validation funnel of a registered strategy",
+            "Runs gates G1 to G5 of the validation funnel (chapter 12) on a strategy that is in the registry. It never reads the locked window.",
+            ("scripts/run_funnel.py",), level="write", timeout_s=LONG_TIMEOUT_S,
+            confirm="The funnel runs the validation gates G1 to G5 on the selection window. It NEVER reads the locked window (that "
+                    "is a separate step, done once, in the terminal). Every trial is recorded in docs/experiments.csv and the more "
+                    "trials you run, the easier it is to find a good-looking result by chance. It needs the backtester acceptance "
+                    "test passed (prompt 11.3). It does not change the registry. Continue?",
+            params=(Param("id", "Strategy", "The id of the strategy (the name of its folder).", "flag", "--strategy", 3,
+                          r"[a-z][a-z0-9_]{2,47}"),)),
     Command("download_data", "Data", "Download market data",
             "Downloads the daily history of the tickers in your settings into data/raw.",
             ("scripts/download_data.py",), level="write", timeout_s=LONG_TIMEOUT_S),

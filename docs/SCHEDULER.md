@@ -80,7 +80,7 @@ The timers use `Persistent=true`: a run missed while the computer was off is mad
 
 1. Leave the `--dry-run` tasks for at least a few sessions. Read `logs/scheduler.log`, `logs/events.jsonl`, `reports/dry_run_<date>.md`.
 2. Only when everything is as expected: `python scripts/make_schedule.py --live`, then stop the old tasks, install the new files.
-3. Live here still means the PAPER account: the code refuses any other mode.
+3. «Live» here only means «not a dry run»: the account is the one of the current mode, PAPER unless you switched GO LIVE on (docs/decisions/live_mode.md). The scheduled cycles follow the mode written in `state/trading_mode.json`.
 
 ## Always-on computer
 

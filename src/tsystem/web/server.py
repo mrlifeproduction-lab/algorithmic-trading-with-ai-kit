@@ -46,6 +46,8 @@ class WebApp:
         self.root = Path(root).resolve()
         self.token = token or secrets.token_urlsafe(24)
         self.jobs = JobManager(self.root)
+        from tsystem.strategies import plugins
+        plugins.use_root(self.root)   # the registry looks for custom strategies in THIS project folder
         self.port = 0
 
     def allowed_hosts(self) -> set[str]:
@@ -130,6 +132,8 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
                     self._json(data.overview(app.root))
                 elif path == "/api/strategies":
                     self._json(data.strategies(app.root))
+                elif path == "/api/indicators":
+                    self._json(data.indicators(app.root))
                 elif path == "/api/commands":
                     self._json({"commands": public_commands()})
                 elif path == "/api/settings":

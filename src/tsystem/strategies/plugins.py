@@ -33,7 +33,7 @@ ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]{2,47}$")
 KINDS = ("demo", "user")
 SIGNAL_COLUMNS = ("signal", "entry", "exit", "reason")
 ALLOWED_IMPORTS = {"pandas", "numpy", "math", "typing", "__future__",
-                   "tsystem.signals.indicators", "tsystem.signals.library"}
+                   "tsystem.signals.indicators", "tsystem.signals.library", "tsystem.signals.custom"}
 FORBIDDEN_CALLS = {"open", "exec", "eval", "compile", "__import__", "input", "getattr", "setattr", "delattr",
                    "globals", "locals", "vars", "breakpoint"}
 SYNTHETIC_ROWS = 420
@@ -43,6 +43,44 @@ MAX_FILE_BYTES = 100_000
 
 class PluginError(ValueError):
     """Error in the strategies folder, with a clear message."""
+
+
+CUSTOM_PREFIX = "custom:"      # a registry sleeve of type «custom:<folder id>» runs the folder strategy <folder id>
+FINGERPRINT_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+_ROOT: Path | None = None
+_CACHE: dict[tuple[str, str], tuple[str, "Plugin"]] = {}
+
+
+def use_root(root: Path | None) -> None:
+    """Tells the system which project folder holds strategies/ (default: the folder of the kit)."""
+    global _ROOT
+    _ROOT = Path(root) if root is not None else None
+
+
+def project_root() -> Path:
+    from tsystem.config.config import ROOT
+    return _ROOT or ROOT
+
+
+def get_plugin(strategy_id: str, root: Path | None = None) -> "Plugin":
+    """The strategy folder <strategy_id>, checked. The full check (it runs the code on synthetic prices) is repeated
+    only when the files change: the result is kept by fingerprint. A missing folder gives a Plugin with a problem."""
+    base = Path(root) if root is not None else project_root()
+    if not ID_PATTERN.match(str(strategy_id)):
+        raise PluginError(f"«{strategy_id}» is not a valid strategy id (a-z, 0-9, _; 3 to 48 characters).")
+    folder = base / "strategies" / strategy_id
+    if not folder.is_dir():
+        plugin = Plugin(id=strategy_id, folder=folder)
+        plugin.problems.append(f"the folder strategies/{strategy_id} does not exist.")
+        return plugin
+    key = (str(base), strategy_id)
+    now = fingerprint(folder)
+    cached = _CACHE.get(key)
+    if cached and cached[0] == now:
+        return cached[1]
+    plugin = load_plugin(folder)
+    _CACHE[key] = (plugin.fingerprint or now, plugin)
+    return plugin
 
 
 @dataclass
@@ -114,45 +152,48 @@ def _check_card(card: Any, folder_name: str) -> list[str]:
 
 # ------------------------------------------------------------------ the code, read without running it
 
-def _check_source(source: str) -> list[str]:
+def _check_source(source: str, filename: str = "strategy.py", function: str = "signal",
+                  allowed: set[str] | None = None) -> list[str]:
+    """Reads the code WITHOUT running it. The same reading serves strategies (signal) and indicators (compute)."""
+    allowed = ALLOWED_IMPORTS if allowed is None else allowed
     try:
         tree = ast.parse(source)
     except SyntaxError as exc:
-        return [f"strategy.py: syntax error at line {exc.lineno}: {exc.msg}."]
+        return [f"{filename}: syntax error at line {exc.lineno}: {exc.msg}."]
     problems: list[str] = []
     has_signal = False
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name not in ALLOWED_IMPORTS:
-                    problems.append(f"strategy.py line {node.lineno}: import of «{alias.name}» is not allowed "
-                                    f"(allowed: {', '.join(sorted(ALLOWED_IMPORTS - {'__future__'}))}).")
+                if alias.name not in allowed:
+                    problems.append(f"{filename} line {node.lineno}: import of «{alias.name}» is not allowed "
+                                    f"(allowed: {', '.join(sorted(allowed - {'__future__'}))}).")
         elif isinstance(node, ast.ImportFrom):
             module = node.module or ""
-            if node.level or module not in ALLOWED_IMPORTS:
-                problems.append(f"strategy.py line {node.lineno}: import from «{'.' * node.level}{module}» is not allowed.")
+            if node.level or module not in allowed:
+                problems.append(f"{filename} line {node.lineno}: import from «{'.' * node.level}{module}» is not allowed.")
         elif isinstance(node, ast.Call):
             func = node.func
             if isinstance(func, ast.Name) and func.id in FORBIDDEN_CALLS:
-                problems.append(f"strategy.py line {node.lineno}: the call «{func.id}()» is not allowed.")
+                problems.append(f"{filename} line {node.lineno}: the call «{func.id}()» is not allowed.")
             if isinstance(func, ast.Attribute) and func.attr in ("shift", "diff", "pct_change") and node.args:
                 first = node.args[0]
                 number = first.operand if isinstance(first, ast.UnaryOp) and isinstance(first.op, ast.USub) else None
                 if number is not None and isinstance(number, ast.Constant):
-                    problems.append(f"strategy.py line {node.lineno}: «{func.attr}» with a negative number looks at the "
+                    problems.append(f"{filename} line {node.lineno}: «{func.attr}» with a negative number looks at the "
                                     "FUTURE (look-ahead).")
             for kw in node.keywords:
                 if kw.arg == "center" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
-                    problems.append(f"strategy.py line {node.lineno}: «center=True» uses future rows (look-ahead).")
+                    problems.append(f"{filename} line {node.lineno}: «center=True» uses future rows (look-ahead).")
         elif isinstance(node, ast.Attribute) and node.attr.startswith("__"):
-            problems.append(f"strategy.py line {node.lineno}: access to «{node.attr}» is not allowed.")
-        elif isinstance(node, ast.FunctionDef) and node.name == "signal":
+            problems.append(f"{filename} line {node.lineno}: access to «{node.attr}» is not allowed.")
+        elif isinstance(node, ast.FunctionDef) and node.name == function:
             has_signal = True
             args = [a.arg for a in node.args.args]
             if args != ["df", "params"]:
-                problems.append(f"strategy.py line {node.lineno}: the function must be «def signal(df, params)», found ({', '.join(args)}).")
+                problems.append(f"{filename} line {node.lineno}: the function must be «def {function}(df, params)», found ({', '.join(args)}).")
     if not has_signal:
-        problems.append("strategy.py: the function «signal(df, params)» is missing.")
+        problems.append(f"{filename}: the function «{function}(df, params)» is missing.")
     return problems
 
 
@@ -231,13 +272,32 @@ def _check_behavior(function: Callable[[pd.DataFrame, dict[str, Any]], pd.DataFr
 
 # ------------------------------------------------------------------ the folder
 
+def _indicator_names(folder: Path) -> list[str]:
+    """The custom indicators the strategy calls with indicator("name", ...), read without running the code."""
+    from tsystem.strategies.custom_indicators import referenced_indicators
+    try:
+        return referenced_indicators((folder / "strategy.py").read_text(encoding="utf-8"))[0]
+    except (OSError, UnicodeDecodeError):
+        return []
+
+
 def fingerprint(folder: Path) -> str:
-    """SHA-256 of the two files: it changes when the card or the code changes."""
+    """SHA-256 of the two files, plus the fingerprint of every custom indicator the strategy calls.
+
+    It changes when the card, the code or one of those indicators changes. A strategy that calls no custom
+    indicator has exactly the fingerprint of its two files (so the ones recorded before indicators existed hold).
+    """
+    from tsystem.strategies.custom_indicators import FOLDER as INDICATORS, fingerprint as indicator_fingerprint
     digest = hashlib.sha256()
     for name in ("card.yaml", "strategy.py"):
         path = folder / name
         digest.update(name.encode())
         digest.update(path.read_bytes() if path.is_file() else b"")
+    root = folder.parent.parent
+    for ind in _indicator_names(folder):
+        ind_folder = root / INDICATORS / ind
+        digest.update(f"|indicator:{ind}:".encode())
+        digest.update((indicator_fingerprint(ind_folder) if ind_folder.is_dir() else "missing").encode())
     return digest.hexdigest()
 
 
@@ -267,13 +327,27 @@ def load_plugin(folder: Path) -> Plugin:
         return plugin
     plugin.problems += _check_source(source)
     plugin.fingerprint = fingerprint(folder)
+    root = folder.parent.parent
+    from tsystem.strategies.custom_indicators import get_indicator, referenced_indicators, using_root
+    names, name_problems = referenced_indicators(source)
+    plugin.problems += name_problems
+    for name in names:   # the indicators the strategy depends on must pass THEIR checks
+        try:
+            ind = get_indicator(name, root)
+        except PluginError as exc:
+            plugin.problems.append(f"strategy.py uses the indicator «{name}»: {exc}")
+            continue
+        if not ind.loadable:
+            plugin.problems.append(f"strategy.py uses the indicator «{name}», which did not pass the checks: "
+                                   + "; ".join(ind.problems))
     if not plugin.problems:  # the code is run ONLY after the reading found nothing wrong
         try:
             function = _import_signal(code_path, folder.name)
         except Exception as exc:  # noqa: BLE001
             plugin.problems.append(f"strategy.py cannot be loaded: {type(exc).__name__}: {exc}")
             return plugin
-        plugin.problems += _check_behavior(function, plugin.card.get("params") or {})
+        with using_root(root):
+            plugin.problems += _check_behavior(function, plugin.card.get("params") or {})
     return plugin
 
 

@@ -8,7 +8,7 @@ event in logs/events.jsonl.
 Exit codes: 0 ok / «nothing to do» / «already done» / «already running»; 2 blocked for safety
 (reconciliation, data, state, stale lock, broker keys refused); 3 unexpected error.
 
-Nothing here enables real trading: the broker passed in must be a paper broker (the adapter checks it).
+Nothing here switches live trading on: the mode (paper unless the protected activation of docs/decisions/live_mode.md is on) is decided by the broker adapter.
 The weights come from execution/pipeline.py (same source as the backtest); the plan of the orders from
 execution/dry_run.plan_orders. With dry_run=True nothing is sent, canceled or written in the real state.
 """

@@ -1,4 +1,4 @@
-"""Starts the local web interface (paper trading only).
+"""Starts the local web interface (it always starts in paper trading).
 
 Usage:  python scripts/run_web.py [--port 8765] [--no-browser]
 
@@ -19,7 +19,7 @@ DEFAULT_PORT = 8765
 
 
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
-    parser = argparse.ArgumentParser(description="Local web interface of the trading system (paper trading only).")
+    parser = argparse.ArgumentParser(description="Local web interface of the trading system (always starts in paper trading).")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"first port to try (default {DEFAULT_PORT})")
     parser.add_argument("--no-browser", action="store_true", help="do not open the browser by itself")
     args = parser.parse_args(argv)

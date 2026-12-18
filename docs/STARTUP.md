@@ -1,7 +1,7 @@
 # Start-up in steps (paper account only)
 
 Starting an automatic system is like opening a shop: inspection first, then a few customers, and fully open only when things work.
-**Nothing here enables real trading.** The code refuses any mode other than `paper`.
+**This guide runs on the paper account.** Real money needs the protected GO LIVE activation of `docs/decisions/live_mode.md`, which this guide never uses.
 
 **The rule of this document:** the success criteria below are written NOW, before starting, and are NOT changed afterwards.
 If a criterion is not met, you **repeat the step or go back one step. You never move on "because it is almost there".**

@@ -187,6 +187,41 @@ def overview(root: Path, now: datetime | None = None) -> dict[str, Any]:
     return out
 
 
+def _registry_view(root: Path) -> dict[str, dict[str, Any]]:
+    """The custom sleeves written in config/strategies.yaml: {folder id: state, enabled, fingerprint}. Never raises."""
+    try:
+        from tsystem.config.config import load_config
+        sleeves = (load_config(root).get("strategies") or {}).get("sleeves") or []
+    except Exception:  # noqa: BLE001 - a broken configuration is shown on the Overview page, not here
+        return {}
+    out = {}
+    for s in sleeves:
+        kind = str(s.get("type", ""))
+        if kind.startswith("custom:"):
+            out[kind[len("custom:"):]] = {"sleeve": s.get("id"), "state": s.get("state"), "enabled": bool(s.get("enabled")),
+                                          "fingerprint": s.get("code_fingerprint")}
+    return out
+
+
+def indicators(root: Path) -> dict[str, Any]:
+    """The indicators a strategy can use: the ones built into the kit and the ones of the indicators/ folder.
+
+    Reading the folder runs the loader checks (card, code read without running it, look-ahead test on SYNTHETIC prices).
+    """
+    from tsystem.signals.catalog import builtin_indicators
+    from tsystem.strategies.custom_indicators import load_indicator_catalog, usage
+
+    used = usage(Path(root))
+    custom = []
+    for p in load_indicator_catalog(Path(root)):
+        item = p.summary()
+        item["used_by"] = used.get(p.id, [])
+        custom.append(item)
+    builtin = builtin_indicators()
+    return {"folder": "indicators", "builtin": builtin, "custom": custom,
+            "count": len(builtin) + len(custom), "custom_loadable": sum(1 for i in custom if i["loadable"])}
+
+
 def strategies(root: Path) -> dict[str, Any]:
     """The strategies found in the strategies/ folder, with the result of the loader checks (see strategy_format.md).
 
@@ -194,6 +229,13 @@ def strategies(root: Path) -> dict[str, Any]:
     """
     from tsystem.strategies.plugins import load_catalog
 
-    items = [p.summary() for p in load_catalog(Path(root))]
+    registry = _registry_view(Path(root))
+    items = []
+    for p in load_catalog(Path(root)):
+        item = p.summary()
+        item["registry"] = registry.get(p.id)
+        if item["registry"] is not None:
+            item["registry"]["in_sync"] = bool(p.fingerprint) and item["registry"].pop("fingerprint") == p.fingerprint
+        items.append(item)
     return {"folder": "strategies", "count": len(items), "loadable": sum(1 for i in items if i["loadable"]),
             "items": items}

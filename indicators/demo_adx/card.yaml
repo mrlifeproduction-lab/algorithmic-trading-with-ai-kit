@@ -1,0 +1,11 @@
+id: demo_adx
+name: Demo - ADX (trend strength)
+description: >-
+  TEACHING EXAMPLE, NOT VALIDATED. The Average Directional Index (Wilder): a number from 0 to 100 that says how strong
+  a trend is, not its direction. Common convention: below 20 = weak or no trend, above 25 = a trend is present. The
+  columns plus_di and minus_di say which side is pushing. The value of day t uses only data up to day t.
+kind: demo
+category: trend
+params:
+  n: 14
+outputs: [adx, plus_di, minus_di]

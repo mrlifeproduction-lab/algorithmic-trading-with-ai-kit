@@ -9,7 +9,7 @@ Usage:  python scripts/run_evening.py [--dry-run] [--force] [--date YYYY-MM-DD] 
 --example: SYNTHETIC data and a fake in-memory broker, in a temporary folder: no keys, no network, nothing real
            is touched. It shows the eleven steps and the content of logs/last_run.json.
 Exit codes: 0 ok / nothing to do / already done / already running; 2 blocked for safety; 3 unexpected error.
-It works only on the PAPER account. Data: data/operational is updated with the free provider.
+It works on the account of the current mode: PAPER unless you switched GO LIVE on (docs/decisions/live_mode.md). Data: data/operational is updated with the free provider.
 """
 from __future__ import annotations
 

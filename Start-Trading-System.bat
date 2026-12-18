@@ -1,5 +1,5 @@
 @echo off
-rem Starts the local web interface of the trading system (paper trading only).
+rem Starts the local web interface of the trading system (it always starts in paper trading).
 rem Double-click this file. A black window opens: keep it open while you use the page.
 setlocal
 cd /d "%~dp0"
