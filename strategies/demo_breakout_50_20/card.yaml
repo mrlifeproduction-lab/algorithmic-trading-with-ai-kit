@@ -1,0 +1,14 @@
+id: demo_breakout_50_20
+name: Demo - 50-day breakout in an uptrend
+description: >-
+  TEACHING EXAMPLE, NOT VALIDATED. Buys when the close makes a new 50-day high while above its 200-day average;
+  exits when the close falls below the lowest close of the previous 20 days or below the 200-day average.
+  Not a recommendation and no result has been measured.
+kind: demo
+indicators: [rolling_max, rolling_min, sma]
+tickers: [SPY, QQQ]
+params:
+  breakout_lookback: 50
+  exit_lookback: 20
+  trend_sma: 200
+stop_pct: 5

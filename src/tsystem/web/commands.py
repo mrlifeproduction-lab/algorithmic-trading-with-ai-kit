@@ -43,6 +43,7 @@ class Param:
     via: str                 # «flag» = passed as --flag=value; «stdin» = typed to the script's prompt
     flag: str = ""
     min_chars: int = 1
+    pattern: str = ""        # if given, the whole value must match this regular expression
 
 
 @dataclass(frozen=True)
@@ -90,6 +91,13 @@ COMMANDS: tuple[Command, ...] = (
     Command("dry_run_example", "Check", "Dry run with example data",
             "Builds example orders on SYNTHETIC data and a fake broker. No keys, no network, nothing is sent.",
             ("scripts/dry_run.py", "--example"), level="write"),
+    Command("strategy_backtest", "Strategies", "Backtest of one of your strategies",
+            "Simulates one strategy of the strategies/ folder on the selection window, with costs. The locked window is NOT read.",
+            ("scripts/run_strategy.py",), level="write", timeout_s=LONG_TIMEOUT_S,
+            confirm="This simulates the strategy on the selection window and records one attempt in docs/experiments.csv. "
+                    "The locked window is not read and the strategy stays a candidate. Continue?",
+            params=(Param("id", "Strategy", "The id of the strategy (the name of its folder).", "flag", "--id", 3,
+                          r"[a-z][a-z0-9_]{2,47}"),)),
     Command("download_data", "Data", "Download market data",
             "Downloads the daily history of the tickers in your settings into data/raw.",
             ("scripts/download_data.py",), level="write", timeout_s=LONG_TIMEOUT_S),
@@ -160,6 +168,8 @@ def build_argv(cmd: Command, root: Path, params: dict[str, Any]) -> tuple[list[s
             raise CommandError(f"«{p.label}» is required (at least {p.min_chars} characters).")
         if len(value) > MAX_PARAM_CHARS or "\n" in value or "\r" in value or "\x00" in value:
             raise CommandError(f"«{p.label}» must be one line of at most {MAX_PARAM_CHARS} characters.")
+        if p.pattern and not re.fullmatch(p.pattern, value):
+            raise CommandError(f"«{p.label}» has a form that is not allowed.")
         if p.via == "flag":
             argv.append(f"{p.flag}={value}")
         else:

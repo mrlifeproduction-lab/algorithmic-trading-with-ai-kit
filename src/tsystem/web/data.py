@@ -184,3 +184,15 @@ def overview(root: Path, now: datetime | None = None) -> dict[str, Any]:
     out["risk"] = clean((cfg or {}).get("risk") or {})
     out["reports"] = list_reports(root)
     return out
+
+
+def strategies(root: Path) -> dict[str, Any]:
+    """The strategies found in the strategies/ folder, with the result of the loader checks (see strategy_format.md).
+
+    Reading the folder runs the checks, and for a strategy that passes them also its code on SYNTHETIC prices.
+    """
+    from tsystem.strategies.plugins import load_catalog
+
+    items = [p.summary() for p in load_catalog(Path(root))]
+    return {"folder": "strategies", "count": len(items), "loadable": sum(1 for i in items if i["loadable"]),
+            "items": items}

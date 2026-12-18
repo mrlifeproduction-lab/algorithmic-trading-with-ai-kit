@@ -9,17 +9,19 @@ const ICONS = {
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2.4" fill="var(--bg)"/><circle cx="15" cy="17" r="2.4" fill="var(--bg)"/></svg>',
   reports: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><polyline points="14 3 14 8 19 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/></svg>',
   help: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7"/><line x1="12" y1="17" x2="12" y2="17.01"/></svg>',
+  strategies: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/></svg>',
   refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/></svg>',
 };
 const PAGES = [
   { id: "overview", label: "Overview", title: "Overview", sub: "Your paper account at a glance" },
   { id: "run", label: "Run", title: "Run", sub: "Checks, data and daily cycles with one click" },
+  { id: "strategies", label: "Strategies", title: "Strategies", sub: "The strategies in your strategies/ folder" },
   { id: "settings", label: "Settings", title: "Settings", sub: "The few values you can change here" },
   { id: "reports", label: "Reports", title: "Reports", sub: "Everything the system has written for you" },
   { id: "help", label: "Help", title: "Help", sub: "First steps and safety notes" },
 ];
 
-const state = { page: "overview", overview: null, commands: null, settings: null, job: null, jobOffset: 0, pollTimer: null, edits: {} };
+const state = { page: "overview", strategies: null, overview: null, commands: null, settings: null, job: null, jobOffset: 0, pollTimer: null, edits: {} };
 
 /* ------------------------------------------------------------------ helpers */
 function h(tag, props, ...children) {
@@ -283,6 +285,36 @@ async function pollJob() {
   } catch (err) { toast(err.message, true); }
 }
 
+function renderStrategies(s) {
+  const out = h("div", { class: "stack" });
+  out.append(banner("info", "How it works",
+    "Each strategy is a folder inside strategies/ with a card.yaml and a strategy.py (see docs/strategy_format.md; the book shows how to ask Claude to write them). "
+    + "Copy a new folder there and press «Load / refresh». A strategy that loads is NOT validated: it is only readable by the system and it does not trade."));
+  out.append(h("div", { class: "card console-card", id: "console-card" }, h("div", { class: "card-head" }, h("h2", { text: "Output" }), h("span", { id: "job-chip" })),
+    h("pre", { class: "console", id: "console", text: "Nothing has been run yet. Press «Backtest» on a strategy: its output appears here." })));
+  out.append(h("p", { class: "muted", text: `${s.count} found in the folder, ${s.loadable} accepted.` }));
+  if (!s.items.length) { out.append(empty("No strategy found", "Copy a strategy folder into strategies/ and press Load / refresh.")); return out; }
+  out.append(h("div", { class: "cmd-grid" }, s.items.map((i) => {
+    const params = Object.entries(i.params || {}).map(([k, v]) => `${k} = ${v}`).join(" · ") || "no parameters";
+    return h("div", { class: "cmd" },
+      h("div", { class: "row" }, h("h3", { text: i.name }), h("span", {}, tag(i.kind === "demo" ? "demo" : "yours", ""), " ", i.loadable ? tag("accepted", "ok") : tag("rejected", "bad"))),
+      h("p", { text: i.description }),
+      h("div", { class: "mono muted meta", text: `id: ${i.id}` }),
+      h("div", { class: "muted meta", text: `Indicators: ${(i.indicators || []).join(", ") || "—"}` }),
+      h("div", { class: "muted meta", text: `Tickers: ${(i.tickers || []).join(", ") || "—"}` }),
+      h("div", { class: "muted meta", text: `Parameters: ${params}` }),
+      i.problems.length ? h("ul", { class: "problems" }, i.problems.map((x) => h("li", { text: x }))) : "",
+      h("div", { class: "row" }, h("span", { class: "mono muted", text: i.fingerprint ? `fingerprint ${i.fingerprint.slice(0, 12)}` : "" }),
+        h("button", { class: "btn primary small", text: "Backtest", disabled: !i.loadable, onclick: () => askBacktest(i) })));
+  })));
+  return out;
+}
+function askBacktest(i) {
+  modal({ title: `Backtest: ${i.name}`, confirmLabel: "Run backtest",
+    body: h("p", { text: "This simulates the strategy on the selection window, with costs, and records one attempt in docs/experiments.csv. The locked window is not read and the strategy stays a candidate. A result here proves nothing yet." }),
+    onConfirm: async () => { try { await startJob({ id: "strategy_backtest" }, { id: i.id }); } catch (err) { toast(err.message, true); return false; } } });
+}
+
 function renderSettings(s) {
   const out = h("div", { class: "stack" });
   out.append(banner(s.locked ? "warn" : "info", s.locked ? "Settings are locked" : "Setup phase", s.lock_reason + " " + s.note));
@@ -368,16 +400,17 @@ async function render() {
   document.querySelectorAll(".nav button").forEach((b) => b.classList.toggle("active", b.dataset.page === page.id));
   const main = document.getElementById("main");
   const refreshBtn = h("button", { class: "btn small", html: ICONS.refresh + " Refresh", onclick: () => refresh(false) });
-  const head = h("div", { class: "top" }, h("div", {}, h("h1", { text: page.title }), h("div", { class: "sub", text: page.sub })), page.id === "overview" || page.id === "reports" ? refreshBtn : "");
+  const head = h("div", { class: "top" }, h("div", {}, h("h1", { text: page.title }), h("div", { class: "sub", text: page.sub })), page.id === "overview" || page.id === "reports" ? refreshBtn : page.id === "strategies" ? h("button", { class: "btn small", html: ICONS.refresh + " Load / refresh", onclick: () => refresh(false) }) : "");
   main.replaceChildren(head, h("div", { class: "muted", text: "Loading…" }));
   try {
     let content;
     if (page.id === "overview" || page.id === "reports") { state.overview = await api("/api/overview"); content = page.id === "overview" ? renderOverview(state.overview) : renderReports(state.overview); }
     else if (page.id === "run") { if (!state.commands) state.commands = (await api("/api/commands")).commands; content = renderRun(); }
+    else if (page.id === "strategies") { state.strategies = await api("/api/strategies"); content = renderStrategies(state.strategies); }
     else if (page.id === "settings") { state.settings = await api("/api/settings").catch((e) => ({ error: e.message })); content = state.settings.error ? banner("bad", "Settings not available", state.settings.error) : renderSettings(state.settings); }
     else content = renderHelp();
     main.replaceChildren(head, content);
-    if (page.id === "run" && state.job) { state.jobOffset = 0; document.getElementById("console").textContent = ""; pollJob(); }
+    if ((page.id === "run" || page.id === "strategies") && state.job) { state.jobOffset = 0; document.getElementById("console").textContent = ""; pollJob(); }
   } catch (err) {
     main.replaceChildren(head, banner("bad", "Could not load this page", err.message));
   }

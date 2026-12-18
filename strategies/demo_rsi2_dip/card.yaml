@@ -1,0 +1,16 @@
+id: demo_rsi2_dip
+name: Demo - buy a short drop in an uptrend (RSI 2)
+description: >-
+  TEACHING EXAMPLE, NOT VALIDATED. Buys after a very short drop (RSI of 2 days below 10) only while the close is above
+  its 200-day average; exits when the RSI recovers above 70, after 10 days, or when the trend breaks.
+  Not a recommendation and no result has been measured.
+kind: demo
+indicators: [rsi, sma]
+tickers: [SPY, QQQ]
+params:
+  rsi_period: 2
+  entry_below: 10
+  exit_above: 70
+  trend_sma: 200
+  max_hold_days: 10
+stop_pct: 5

@@ -72,6 +72,9 @@ Paths relative to `src/tsystem/`. Each module has a single responsibility and a 
 | M | `web/server.py` | local web server: 127.0.0.1 only, Host and session-token checks, standard library only | requests → pages and JSON |
 | M | `web/data.py` | read-only view of the system for the pages; never returns the values of `.env` | files → JSON |
 | M | `web/commands.py` | the FIXED list of scripts the page can run, one at a time, no shell | button → script output |
+| M | `strategies/plugins.py` | loader of the strategies written by the reader (`strategies/<id>/`): card, code reading, look-ahead test | folder → loadable strategies |
+| M | `signals/library.py` | indicators for your own strategies: oscillators, volumes, trend, volatility; only past data | prices → indicator |
+| E | `scripts/run_strategy.py` | backtest of ONE strategy of `strategies/` on the selection window only; logs one attempt in experiments.csv | strategy folder + prices → reports/strategy_<id>_*.csv |
 | M | `web/settings_edit.py` | edit of a few settings keeping the YAML comments; settings.yaml is read only once change control has a baseline | form → YAML |
 | A | `learning/kill_lines.py` | switch-off thresholds and states | metrics → state |
 | A | `learning/bench.py` | bench and replacement | candidates → replacements |

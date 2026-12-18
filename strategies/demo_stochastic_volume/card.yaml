@@ -1,0 +1,20 @@
+id: demo_stochastic_volume
+name: Demo - stochastic rebound with volume confirmation
+description: >-
+  TEACHING EXAMPLE, NOT VALIDATED. Shows an oscillator and a volume filter together. Buys when the stochastic %K
+  rises back above 20 (it was below), the close is above its 100-day average and the volume of the day is at least
+  the average of the previous 20 days; exits when %K goes above 80, after 15 days, or when the close falls below the
+  100-day average. Not a recommendation and no result has been measured.
+kind: demo
+indicators: [stochastic, relative_volume, sma]
+tickers: [SPY, QQQ]
+params:
+  stoch_k: 14
+  stoch_d: 3
+  oversold: 20
+  overbought: 80
+  trend_sma: 100
+  volume_days: 20
+  min_relative_volume: 1.0
+  max_hold_days: 15
+stop_pct: 5

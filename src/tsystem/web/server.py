@@ -128,6 +128,8 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
                     self._static(path[len("/static/"):])
                 elif path == "/api/overview":
                     self._json(data.overview(app.root))
+                elif path == "/api/strategies":
+                    self._json(data.strategies(app.root))
                 elif path == "/api/commands":
                     self._json({"commands": public_commands()})
                 elif path == "/api/settings":
