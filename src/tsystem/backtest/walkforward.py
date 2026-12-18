@@ -106,7 +106,9 @@ def walkforward_test(strategy: Any, cfg: dict[str, Any], data: dict[str, pd.Data
                          "profit_factor": "not computable (no sessions)", "max_drawdown_pct": None,
                          "outcome": "not evaluable", "note": "no sessions in the segment"})
             continue
-        seg_functions = {t: _without_old_signals(f, days[0]) for t, f in functions.items()}
+        # Only the rule of THIS strategy is wrapped. Iterating the whole map would miss the «custom:<id>» types,
+        # which are resolved on request (strategies/sleeves.py) and are not listed in it.
+        seg_functions = {card["type"]: _without_old_signals(functions[card["type"]], days[0])}
         r = strategy_backtest(card, cfg, data, signal_functions=seg_functions, start=days[0], end=days[-1])
         rows.append({"start": start.date(), "end": end.date(),
                      **_segment_outcome(r, int(wf["min_trades_per_segment"]))})

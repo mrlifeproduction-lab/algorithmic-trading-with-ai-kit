@@ -77,7 +77,11 @@ def main() -> int:
             source = "operational data (data/operational) and READ-ONLY paper account"
             state = st.load_state(ROOT / cfg["settings"]["execution"]["state_path"])
         tickers = needed_tickers(cfg)
-        as_of = (date.fromisoformat(args.date) if args.date
+        if not tickers:
+            raise EmptyAccount("The account is empty: no core in state «active»/«observation» and no sleeve "
+                               "switched on in config/strategies.yaml, so there is nothing to plan. "
+                               "Use --example to see the tool on synthetic data.")
+        as_of =(date.fromisoformat(args.date) if args.date
                  else max(df.index[-1] for t, df in data.items() if t in tickers).date())
         plan = plan_orders(cfg, data, state, DryRunBroker(inner), as_of)
     except (ConfigError, RegistryError, EmptyAccount, FileNotFoundError, st.StateError, ValueError) as exc:

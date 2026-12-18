@@ -376,6 +376,9 @@ def restore(cfg: dict[str, Any], root: Path | None, ch_id: str, phrase: str, tod
     entry = proposals(root).get(ch_id)
     if entry is None:
         raise ChangeError(f"{ch_id} not found in state/changes.json.")
+    if entry.get("trial") or not entry.get("restore_point"):
+        raise ChangeError(f"{ch_id} is a paper trial: it has no restore point. Undo it with the «Stop trial» button "
+                          "(scripts/start_trial.py --stop).")
     if phrase != restore_phrase(ch_id):
         raise ChangeError(f"Confirmation needed: the exact phrase «{restore_phrase(ch_id)}».")
     point = (root or ROOT) / entry["restore_point"]
@@ -390,6 +393,36 @@ def restore(cfg: dict[str, Any], root: Path | None, ch_id: str, phrase: str, tod
     _append(root, {"kind": "withdrawn", "id": ch_id, "date": today.isoformat(), "reason": reason, "fingerprints": after})
     append_change_log(root, today, f"{ch_id}: withdrawn, files restored", reason, f"fingerprint {after['strategies'][:12]}… verified")
     return {"id": ch_id, "fingerprints": after}
+
+
+# ---------------------------------------------------------------- paper trial (short road)
+
+def record_trial(root: Path | None, today: date, component: str, action: str, reference: str) -> str | None:
+    """Records a paper trial («start» or «stop») in the change log, so the drift detector stays quiet.
+
+    Called AFTER strategies.yaml was edited by strategies/trial.py. If no reference fingerprint exists yet (setup phase)
+    there is nothing to keep in step and nothing is written: returns None. Otherwise it writes a «state» proposal and its
+    «applied» entry in one go (no waiting period, no full test run: a trial only runs on the paper account and the registry
+    was validated again by the edit). These entries have `trial: true` and no restore point: a trial is undone with «stop».
+    """
+    if baseline(root) is None:
+        return None
+    if action not in ("start", "stop"):
+        raise ChangeError("A trial action is «start» or «stop».")
+    ch_id = _next_id(root)
+    before = baseline(root) or {}
+    new_state = "observation" if action == "start" else "candidate"
+    _append(root, {"kind": "proposal", "id": ch_id, "date": today.isoformat(), "type": "state", "component": component,
+                   "new_state": new_state, "description": f"paper trial {action}: {component} → {new_state}",
+                   "reason": "short road to the PAPER account; the locked window is NOT read",
+                   "criterion": {"kind": "threshold", "reference": reference}, "evidence": "", "snapshot": before,
+                   "restore_point": None, "status": "proposed", "trial": True})
+    after = fingerprints(root)
+    _append(root, {"kind": "applied", "id": ch_id, "date": today.isoformat(),
+                   "approval": {"phrase": f"PAPER TRIAL {action.upper()}", "date": today.isoformat()},
+                   "tests": {"line": "registry validated again after the edit", "passed": True}, "fingerprints": after,
+                   "suspension_lifted": False, "restore_point": None, "trial": True})
+    return ch_id
 
 
 # ---------------------------------------------------------------- drift detector

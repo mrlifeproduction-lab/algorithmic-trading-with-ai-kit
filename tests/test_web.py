@@ -539,7 +539,7 @@ def test_mode_page_starts_in_paper_and_lists_what_is_missing(running):
     body = json.loads(call(app, "GET", "/api/mode")[2])
     assert body["mode"] == "paper" and body["phrase"] == "I ACCEPT THE RISK OF LIVE TRADING"
     assert "REAL MONEY" in body["disclaimer"]["text"] and body["live_limit_factor"] == 0.5
-    assert [c["ok"] for c in body["conditions"]] == [False, False]
+    assert [c["ok"] for c in body["conditions"]] == [False, False, True]   # keys, preflight; no strategy on trial
     assert FAKE_SECRET.encode() not in call(app, "GET", "/api/mode")[2]
 
 

@@ -99,3 +99,22 @@ def test_refusal_without_acceptance(cfg, tmp_path):
 def test_g4_registered_in_the_funnel():
     g4 = [g for g in gates() if g.code == "G4"][0]
     assert g4.name == "walk-forward" and g4.function.__name__ == "_g4"
+
+
+class _LazyFunctions(dict):
+    """Like strategies/sleeves.SIGNAL_FUNCTIONS for «custom:<id>»: the type is found on request, not listed in items()."""
+
+    def __contains__(self, key):
+        return key == "custom:hill" or dict.__contains__(self, key)
+
+    def __missing__(self, key):
+        if key == "custom:hill":
+            return FUNCTIONS["hill"]
+        raise KeyError(key)
+
+
+def test_walkforward_works_with_a_type_resolved_on_request(cfg, root):
+    """A folder strategy («custom:<id>») must go through G4 like the explicit types (it was not listed in items())."""
+    card = _card("custom:hill", {"h": 5})
+    out = walkforward_test(card, cfg, {"TST": PRICES}, _LazyFunctions(), root=root)
+    assert out["outcome"] == "passed" and out["evaluable"] >= 4

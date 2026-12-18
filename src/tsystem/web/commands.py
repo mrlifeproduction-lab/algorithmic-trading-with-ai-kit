@@ -114,6 +114,21 @@ COMMANDS: tuple[Command, ...] = (
                     "test passed (prompt 11.3). It does not change the registry. Continue?",
             params=(Param("id", "Strategy", "The id of the strategy (the name of its folder).", "flag", "--strategy", 3,
                           r"[a-z][a-z0-9_]{2,47}"),)),
+    Command("strategy_trial", "Strategies", "Put a strategy on paper trial",
+            "Switches on a strategy that the funnel admitted, on the PAPER account only (play money). The locked window is not read.",
+            ("scripts/start_trial.py",), level="write",
+            confirm="The strategy will be traded by the evening cycle on the PAPER account, with play money. It is a trial: it has "
+                    "NOT read the locked window, so the switch to LIVE stays closed until the full road is done. You can stop the "
+                    "trial at any time. Continue?",
+            params=(Param("id", "Strategy", "The id of the strategy (the name of its folder).", "flag", "--id", 3,
+                          r"[a-z][a-z0-9_]{2,47}"),)),
+    Command("strategy_trial_stop", "Strategies", "Stop the paper trial of a strategy",
+            "Takes the strategy off trial: back to candidate and switched off. The next evening cycle closes what it holds.",
+            ("scripts/start_trial.py", "--stop"), level="write",
+            confirm="The strategy goes back to candidate and is switched off. The next evening cycle closes the positions it holds "
+                    "on the paper account. Continue?",
+            params=(Param("id", "Strategy", "The id of the strategy (the name of its folder).", "flag", "--id", 3,
+                          r"[a-z][a-z0-9_]{2,47}"),)),
     Command("download_data", "Data", "Download market data",
             "Downloads the daily history of the tickers in your settings into data/raw.",
             ("scripts/download_data.py",), level="write", timeout_s=LONG_TIMEOUT_S),

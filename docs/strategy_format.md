@@ -51,6 +51,14 @@ A strategy that passes is only *loadable*. It is **not validated**: it does not 
 validation funnel of chapter 12 and the change control. These checks catch mistakes, they are **not a security
 sandbox**: the code runs on your computer, so read it and never load a strategy you do not trust.
 
+## The short road to the PAPER account (paper trial)
+
+For the paper account (play money) there is a shorter road, all with buttons on the Strategies page:
+**Add to registry → Backtest → Validation funnel → Put on paper trial.** A strategy that the funnel admitted (gates G1–G5)
+goes to the state `observation` and is switched on: the evening cycle trades it on the paper account. «Stop trial» undoes it.
+The trial does **not** read the locked window. Because of that the switch to LIVE stays closed while any strategy is on trial:
+before live, the full road above (steps 5 to 7, with ONE read of the locked window) is needed.
+
 ## From the folder to the account: the road a strategy follows
 
 A strategy of the folder can trade on the paper account only after ALL these steps (steps 5 to 7 are the ones of chapter 13 and chapter 17). The system never skips one.

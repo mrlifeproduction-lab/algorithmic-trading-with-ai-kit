@@ -152,10 +152,20 @@ def test_registry_sleeve_on_with_wrong_state(tmp_path: Path) -> None:
     strategies = root / "config" / "strategies.yaml"
     text = strategies.read_text(encoding="utf-8")
     strategies.write_text(text.replace("enabled: false         # stays false until the tests", "enabled: true", 1)
-                          .replace("state: candidate", "state: observation", 1),
+                          .replace("state: candidate", "state: review", 1),
                           encoding="utf-8")
     items = run(root)
     assert kos(items) == ["strategy registry consistent"]
+
+
+def test_registry_sleeve_on_trial_is_accepted_for_paper(tmp_path: Path) -> None:
+    """«observation» (paper trial) is a state that trades on paper: the preflight accepts it (live checks it separately)."""
+    root = project(tmp_path)
+    strategies = root / "config" / "strategies.yaml"
+    text = strategies.read_text(encoding="utf-8")
+    strategies.write_text(text.replace("enabled: false         # stays false until the tests", "enabled: true", 1)
+                          .replace("state: candidate", "state: observation", 1), encoding="utf-8")
+    assert kos(run(root)) == []
 
 
 def test_registry_core_still_candidate(tmp_path: Path) -> None:

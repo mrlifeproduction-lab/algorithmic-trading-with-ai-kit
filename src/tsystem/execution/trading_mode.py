@@ -135,9 +135,29 @@ def conditions(root: Path, now: datetime | None = None) -> list[dict[str, Any]]:
     """The conditions that must hold before live can be switched on (except the disclaimer, asked in the window)."""
     keys = live_keys_present(root)
     fresh, why = preflight_fresh(root, now)
+    trial_ok, trial_why = no_strategy_on_trial(root)
     return [{"id": "live_keys", "ok": keys, "label": "Live keys saved (Broker page)",
              "detail": "present" if keys else "missing: enter the LIVE keys in the Broker page"},
-            {"id": "preflight", "ok": fresh, "label": "Full preflight passed (all tests included)", "detail": why}]
+            {"id": "preflight", "ok": fresh, "label": "Full preflight passed (all tests included)", "detail": why},
+            {"id": "no_trial", "ok": trial_ok, "label": "No strategy only on paper trial (locked window read)", "detail": trial_why}]
+
+
+def no_strategy_on_trial(root: Path) -> tuple[bool, str]:
+    """LIVE needs every switched-on strategy to have gone through the full road (locked window read once).
+
+    A strategy on paper trial (state observation, switched on) has not: while one exists, live stays closed.
+    If the registry cannot be read, live stays closed too (when in doubt, do not trade).
+    """
+    try:
+        from tsystem.config.config import load_config
+        from tsystem.strategies import trial
+        names = trial.on_trial(load_config(Path(root)))
+    except Exception as exc:  # noqa: BLE001 - any failure to read the registry closes live
+        return False, f"the registry could not be read ({type(exc).__name__}): live stays closed"
+    if names:
+        return False, ("on paper trial: " + ", ".join(names) + ". Stop the trial, or do the full road "
+                       "(written criteria and ONE read of the locked window) before live")
+    return True, "none"
 
 
 def activate_live(root: Path, accepted: bool, phrase: str, now: datetime | None = None) -> dict[str, Any]:

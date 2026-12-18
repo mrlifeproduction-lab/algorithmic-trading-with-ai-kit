@@ -227,6 +227,7 @@ def strategies(root: Path) -> dict[str, Any]:
 
     Reading the folder runs the checks, and for a strategy that passes them also its code on SYNTHETIC prices.
     """
+    from tsystem.strategies import trial
     from tsystem.strategies.plugins import load_catalog
 
     registry = _registry_view(Path(root))
@@ -236,6 +237,9 @@ def strategies(root: Path) -> dict[str, Any]:
         item["registry"] = registry.get(p.id)
         if item["registry"] is not None:
             item["registry"]["in_sync"] = bool(p.fingerprint) and item["registry"].pop("fingerprint") == p.fingerprint
+        record = trial.funnel_record(Path(root), p.id) if item["registry"] is not None else None
+        item["funnel"] = ({"outcome": str(record.get("outcome", "")), "admitted": trial.funnel_admitted(Path(root), p.id),
+                           "date": str(record.get("date", ""))} if record else None)
         items.append(item)
     return {"folder": "strategies", "count": len(items), "loadable": sum(1 for i in items if i["loadable"]),
             "items": items}

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -34,6 +35,7 @@ def cfg() -> dict[str, Any]:
 def project(tmp_path: Path, live_keys: bool = True, preflight: bool = True, **preflight_kw: Any) -> Path:
     root = tmp_path / "proj"
     (root / "state").mkdir(parents=True)
+    shutil.copytree(ROOT / "config", root / "config")          # the switch to live reads the registry (no strategy on trial)
     env = dict(PAPER_ENV, **(LIVE_ENV if live_keys else {}))
     (root / ".env").write_text("".join(f"{k}={v}\n" for k, v in env.items()), encoding="utf-8")
     if preflight:

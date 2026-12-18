@@ -84,11 +84,18 @@ def check_registry(cfg: dict[str, Any]) -> Item:
     except RegistryError as exc:
         return ko(name, str(exc))
     problems = []
-    if core is not None and core.info["state"] not in ("active", "observation"):
+    core_params = (core.info.get("params") or {}) if core is not None else {}
+    core_configured = bool(core_params.get("engine") and core_params.get("safe"))
+    if core_configured and core.info["state"] not in ("active", "observation"):
         problems.append(f"core state is «{core.info['state']}» (expected active or observation)")
     for s in sleeves:
-        if s.info["enabled"] and s.info["state"] != "active":
+        # «observation» = paper trial or a strategy under watch: it trades on paper (the switch to live checks it separately)
+        if s.info["enabled"] and s.info["state"] not in ("active", "observation"):
             problems.append(f"sleeve {s.info['id']} is switched on but its state is «{s.info['state']}»")
+    core_on = core is not None and core.info["state"] in ("active", "observation")
+    if not core_on and not any(s.info["enabled"] for s in sleeves):
+        problems.append("nothing to trade: no core configured and no strategy switched on "
+                        "(put a strategy on paper trial from the Strategies page)")
     maximum = cfg["settings"]["allocation"]["max_sleeves"]
     on = sum(1 for s in sleeves if s.info["enabled"])
     if on > maximum:

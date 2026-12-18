@@ -389,6 +389,7 @@ async function pollJob() {
     state.jobOffset = job.length;
     if (job.status === "running") state.pollTimer = setTimeout(pollJob, 900);
     else if (state.page === "overview") refresh(true);
+    else if (state.page === "strategies" && !state.job.refreshed) { state.job.refreshed = true; render(); }   // once: shows the new state of the cards
   } catch (err) { toast(err.message, true); }
 }
 
@@ -411,21 +412,41 @@ function renderStrategies(s) {
       h("div", { class: "muted meta", text: `Tickers: ${(i.tickers || []).join(", ") || "—"}` }),
       h("div", { class: "muted meta", text: `Parameters: ${params}` }),
       i.problems.length ? h("ul", { class: "problems" }, i.problems.map((x) => h("li", { text: x }))) : "",
+      stepsLine(i),
       registryLine(i),
       h("div", { class: "row" }, h("span", { class: "mono muted", text: i.fingerprint ? `fingerprint ${i.fingerprint.slice(0, 12)}` : "" }),
         h("span", { class: "btns" },
           !i.registry ? h("button", { class: "btn small", text: "Add to registry", disabled: !i.loadable, onclick: () => askCommand("strategy_adopt", i, "Add to the registry: " + i.name, "Add as candidate") }) : "",
           i.registry && i.registry.in_sync ? h("button", { class: "btn small", text: "Validation funnel", onclick: () => askCommand("strategy_funnel", i, "Validation funnel: " + i.name, "Run the funnel") }) : "",
+          canTrial(i) ? h("button", { class: "btn small", text: "Put on paper trial", onclick: () => askCommand("strategy_trial", i, "Put on paper trial: " + i.name, "Start the trial") }) : "",
+          onTrial(i) ? h("button", { class: "btn small", text: "Stop trial", onclick: () => askCommand("strategy_trial_stop", i, "Stop the trial: " + i.name, "Stop the trial") }) : "",
           h("button", { class: "btn primary small", text: "Backtest", disabled: !i.loadable, onclick: () => askBacktest(i) }))));
   })));
   return out;
+}
+function onTrial(i) { const r = i.registry; return !!(r && r.in_sync && r.enabled && r.state === "observation"); }
+function canTrial(i) { const r = i.registry; return !!(r && r.in_sync && !r.enabled && r.state === "candidate" && i.funnel && i.funnel.admitted); }
+function stepsLine(i) {
+  const r = i.registry, f = i.funnel;
+  const steps = [["Loaded", i.loadable ? "ok" : "bad"], ["In registry", r ? (r.in_sync ? "ok" : "bad") : "todo"],
+    ["Funnel", f ? (f.admitted ? "ok" : "bad") : "todo"], ["On paper trial", onTrial(i) ? "ok" : "todo"]];
+  const mark = { ok: "✓", bad: "✗", todo: "·" };
+  const next = !i.loadable ? "Fix the problems listed above."
+    : !r ? "Next: press «Add to registry»."
+    : !r.in_sync ? "The files changed: copy the folder under a new id."
+    : !f ? "Next: press «Validation funnel»."
+    : !f.admitted ? "The funnel did not admit it. Do not tune it on the results: write a new idea with a new name."
+    : onTrial(i) ? "On trial: it trades on the PAPER account with play money. LIVE needs the full road (locked window)."
+    : r.state === "candidate" ? "Next: press «Put on paper trial»." : "";
+  return h("div", { class: "steps" }, h("div", { class: "muted meta" }, steps.map(([n, k]) => `${mark[k]} ${n}`).join("   →   ")),
+    next ? h("div", { class: "meta", text: next }) : "");
 }
 function registryLine(i) {
   const r = i.registry;
   if (!r) return h("div", { class: "muted meta", text: "Registry: not added. It cannot enter the account until you add it and it passes the validation." });
   if (!r.in_sync) return h("div", { class: "meta danger-text", text: `Registry: ${r.state}. The files changed after they were added: it will be refused if switched on. A change of rules is a NEW strategy: copy the folder under a new id.` });
   const on = r.enabled && ["active", "observation", "review"].includes(r.state);
-  return h("div", { class: "muted meta", text: `Registry: ${r.state}, ${on ? "switched ON (it trades in the account)" : "switched off (it does not trade)"}. To change the state: validation funnel, then a written proposal in the terminal (docs/strategy_format.md).` });
+  return h("div", { class: "muted meta", text: `Registry: ${r.state}, ${on ? "switched ON (it trades in the account)" : "switched off (it does not trade)"}. To put it on the paper account: validation funnel, then «Put on paper trial». For LIVE the full road is needed (docs/strategy_format.md).` });
 }
 function askCommand(commandId, i, title, label) {
   const info = (state.commands || []).find((c) => c.id === commandId);
