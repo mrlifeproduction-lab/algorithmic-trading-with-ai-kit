@@ -1,4 +1,4 @@
-"""Reference adapter for the Alpaca PAPER account (prompt 14.1).
+"""Reference adapter for the Alpaca account: PAPER by default, LIVE only when explicitly authorized (prompt 14.1).
 
 It uses only the ``requests`` library (no SDK). Everything specific to the broker lives in
 this file: address, headers, paths, field names and the state map.
@@ -22,8 +22,12 @@ Security:
 - the keys are read ONLY from the environment variables (loaded by python-dotenv with
   ``from_environment``) and never appear in logs, messages or files;
 - ``assert_paper_only`` prevents start-up if the mode is not «paper», if BROKER_PAPER is not
-  «true» or if the address is not that of the paper account; no address of the live account
-  exists in this file;
+  «true» or if the address is not that of the paper account;
+- LIVE: the adapter works with real money only if ``from_environment`` finds the mode «live» in
+  state/trading_mode.json (see execution/trading_mode.py: disclaimer, confirmation phrase, live keys and a recent
+  preflight are required to write it). It then uses ONLY the two documented addresses of this file and the
+  SEPARATE variables LIVE_BROKER_API_KEY / LIVE_BROKER_API_SECRET, so a paper key can never reach the live address
+  and a live key can never reach the paper one;
 - reads and cancellations are retried; an order submission NEVER.
 """
 from __future__ import annotations
@@ -56,8 +60,12 @@ LOG = logging.getLogger(__name__)
 
 # The only address known to this file: that of the SIMULATED account (source: «Authentication» page).
 PAPER_BASE_URL = "https://paper-api.alpaca.markets"
+# The address of the REAL-MONEY account (Alpaca documentation, «Authentication»; to be checked again at the date of use).
+# It is used only by a broker created with mode="live", which only from_environment does, after trading_mode says so.
+LIVE_BASE_URL = "https://api.alpaca.markets"
 
 SECRET_VARIABLES: tuple[str, ...] = ("BROKER_API_KEY", "BROKER_API_SECRET")
+LIVE_SECRET_VARIABLES: tuple[str, ...] = ("LIVE_BROKER_API_KEY", "LIVE_BROKER_API_SECRET")
 # Placeholder values of .env.example: a key still equal to one of these has not been filled in.
 PLACEHOLDERS: tuple[str, ...] = ("PUT_YOUR_KEY_HERE", "INSERISCI_QUI")
 OPEN_ORDERS_LIMIT = 500  # documented maximum of the «limit» parameter of GET /v2/orders
@@ -213,17 +221,24 @@ class AlpacaPaperBroker(Broker):
     """Implementation of the Broker interface for the Alpaca paper account."""
 
     def __init__(self, cfg: dict[str, Any], env: Mapping[str, str] | None = None,
-                 session: Any = None, sleep: Callable[[float], None] = time.sleep) -> None:
+                 session: Any = None, sleep: Callable[[float], None] = time.sleep, mode: str = "paper") -> None:
+        if mode not in ("paper", "live"):
+            raise BrokerError(f"Unknown mode «{mode}»: only «paper» and «live» exist.")
         environment = os.environ if env is None else env
-        assert_paper_only(cfg, environment)
-        key = str(environment.get("BROKER_API_KEY") or "").strip()
-        secret = str(environment.get("BROKER_API_SECRET") or "").strip()
+        if mode == "paper":
+            assert_paper_only(cfg, environment)
+            names = SECRET_VARIABLES
+        else:
+            names = LIVE_SECRET_VARIABLES
+        key = str(environment.get(names[0]) or "").strip()
+        secret = str(environment.get(names[1]) or "").strip()
         if not key or not secret or any(p in (key, secret) for p in PLACEHOLDERS):
-            raise BrokerAuthError("Broker keys missing or still to be filled in the .env file "
-                                  "(BROKER_API_KEY, BROKER_API_SECRET). Check with scripts/check_env.py.")
+            raise BrokerAuthError(f"Broker keys missing or still to be filled in the .env file "
+                                  f"({names[0]}, {names[1]}). Check with scripts/check_env.py.")
+        self.mode = mode
         settings = cfg.get("settings", cfg)
         br = settings["broker"]
-        self._base = PAPER_BASE_URL
+        self._base = PAPER_BASE_URL if mode == "paper" else LIVE_BASE_URL
         self._timeout = int(br["timeout_seconds"])
         self._retries = int(br["retries"])
         self._pause = int(br["retry_pause_seconds"])
@@ -234,11 +249,19 @@ class AlpacaPaperBroker(Broker):
 
     @classmethod
     def from_environment(cls, cfg: dict[str, Any], root: Path) -> "AlpacaPaperBroker":
-        """Loads the variables from .env with python-dotenv (without showing them) and creates the adapter."""
+        """Loads the variables from .env with python-dotenv (without showing them) and creates the adapter.
+
+        The mode comes from state/trading_mode.json, which reads «paper» in every case of doubt.
+        """
         from dotenv import load_dotenv
 
+        from tsystem.execution import trading_mode
+
         load_dotenv(root / ".env", override=False)
-        return cls(cfg)
+        mode = trading_mode.read_mode(root)
+        if mode == "live":
+            print("*** LIVE MODE: REAL MONEY, REAL ACCOUNT ***", flush=True)
+        return cls(cfg, mode=mode)
 
     # ------------------------------------------------------------------ HTTP calls
     def _clean(self, text: str) -> str:

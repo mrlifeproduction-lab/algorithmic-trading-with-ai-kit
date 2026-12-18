@@ -354,6 +354,10 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     pause = _number(_require(r, "pause_daily_loss_pct", "risk.yaml"), "pause_daily_loss_pct")
     if soft >= pause:
         raise ConfigError("soft_daily_loss_pct must be smaller than pause_daily_loss_pct.")
+    if "live_limit_factor" in r:
+        factor = _number(r["live_limit_factor"], "live_limit_factor")
+        if not 0 < factor <= 1:
+            raise ConfigError("«live_limit_factor» must be above 0 and not above 1: in live mode the limits can only get tighter.")
     lock_cfg = s["lock"]
     if not isinstance(lock_cfg.get("ledger_path"), str) or not lock_cfg["ledger_path"].strip():
         raise ConfigError("«lock.ledger_path» must be a file path.")

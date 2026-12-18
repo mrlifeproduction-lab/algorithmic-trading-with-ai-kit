@@ -72,9 +72,12 @@ Paths relative to `src/tsystem/`. Each module has a single responsibility and a 
 | M | `web/server.py` | local web server: 127.0.0.1 only, Host and session-token checks, standard library only | requests → pages and JSON |
 | M | `web/data.py` | read-only view of the system for the pages; never returns the values of `.env` | files → JSON |
 | M | `web/commands.py` | the FIXED list of scripts the page can run, one at a time, no shell | button → script output |
+| M | `web/broker_edit.py` | the Broker page: writes the Alpaca PAPER keys to `.env` (values never returned or logged, BROKER_PAPER always true, key that looks live refused) | page → .env |
+| M | `web/mode_edit.py` | the PAPER TRADING / GO LIVE switch of the interface; all rules in `execution/trading_mode.py` | page → state/trading_mode.json |
 | M | `strategies/plugins.py` | loader of the strategies written by the reader (`strategies/<id>/`): card, code reading, look-ahead test | folder → loadable strategies |
 | M | `signals/library.py` | indicators for your own strategies: oscillators, volumes, trend, volatility; only past data | prices → indicator |
 | E | `scripts/run_strategy.py` | backtest of ONE strategy of `strategies/` on the selection window only; logs one attempt in experiments.csv | strategy folder + prices → reports/strategy_<id>_*.csv |
+| E | `execution/trading_mode.py` | paper by default; live only after disclaimer + phrase + live keys + recent full preflight; tighter limits in live; every doubt is paper | state/trading_mode.json, preflight_last.json → mode, limits |
 | M | `web/settings_edit.py` | edit of a few settings keeping the YAML comments; settings.yaml is read only once change control has a baseline | form → YAML |
 | A | `learning/kill_lines.py` | switch-off thresholds and states | metrics → state |
 | A | `learning/bench.py` | bench and replacement | candidates → replacements |

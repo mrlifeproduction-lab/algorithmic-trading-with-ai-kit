@@ -31,6 +31,7 @@ from tsystem.data.operational import update_operational
 from tsystem.data.providers import DataProvider
 from tsystem.execution import orders as od
 from tsystem.execution import state as st
+from tsystem.execution import trading_mode
 from tsystem.execution.broker_base import Broker, BrokerAuthError, BrokerError, OrderStatus
 from tsystem.execution.dry_run import DryRunBroker, plan_orders
 from tsystem.execution.pipeline import DataNotFresh
@@ -171,6 +172,7 @@ def run_evening(cfg: dict[str, Any], broker: Broker, now: datetime | None = None
                 data_source: DataSource | None = None, signal_functions: SignalFunctions | None = None,
                 sleep: Callable[[float], None] = time_module.sleep) -> RunResult:
     """Evening cycle. See the module docstring. data_source/signal_functions are for tests."""
+    cfg = trading_mode.cfg_for_broker(cfg, broker)       # live: tighter limits (can only reduce)
     root = root or ROOT
     events.configure(root)
     now = now or datetime.now(timezone.utc)
@@ -453,6 +455,7 @@ def _record_registers(cfg: dict[str, Any], root: Path, state: dict[str, Any], ac
 def run_morning(cfg: dict[str, Any], broker: Broker, now: datetime | None = None, dry_run: bool = False,
                 force: bool = False, root: Path | None = None) -> RunResult:
     """Morning check. See the module docstring."""
+    cfg = trading_mode.cfg_for_broker(cfg, broker)       # live: tighter limits (can only reduce)
     root = root or ROOT
     events.configure(root)
     now = now or datetime.now(timezone.utc)

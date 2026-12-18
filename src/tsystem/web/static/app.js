@@ -10,18 +10,28 @@ const ICONS = {
   reports: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><polyline points="14 3 14 8 19 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/></svg>',
   help: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7"/><line x1="12" y1="17" x2="12" y2="17.01"/></svg>',
   strategies: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/></svg>',
+  broker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3"/><path d="M16 7l3 3"/><path d="M14 9l2 2"/></svg>',
   refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/></svg>',
 };
+ICONS.sun = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+/* Put the page of your book on Amazon here (leave empty to hide the button). */
+const BOOK = { title: "Algorithmic Trading with AI", author: "Ettore Marcolin", url: "" };
+function applyTheme(name) {
+  document.documentElement.dataset.theme = name;
+  try { localStorage.setItem("ts-theme", name); } catch (err) { /* private mode: keep it for this visit only */ }
+}
+(function initTheme() { let saved = "dark"; try { saved = localStorage.getItem("ts-theme") || "dark"; } catch (err) { /* ignore */ } document.documentElement.dataset.theme = saved === "light" ? "light" : "dark"; })();
 const PAGES = [
   { id: "overview", label: "Overview", title: "Overview", sub: "Your paper account at a glance" },
   { id: "run", label: "Run", title: "Run", sub: "Checks, data and daily cycles with one click" },
   { id: "strategies", label: "Strategies", title: "Strategies", sub: "The strategies in your strategies/ folder" },
+  { id: "broker", label: "Broker", title: "Broker", sub: "Connect your Alpaca paper account" },
   { id: "settings", label: "Settings", title: "Settings", sub: "The few values you can change here" },
   { id: "reports", label: "Reports", title: "Reports", sub: "Everything the system has written for you" },
   { id: "help", label: "Help", title: "Help", sub: "First steps and safety notes" },
 ];
 
-const state = { page: "overview", strategies: null, overview: null, commands: null, settings: null, job: null, jobOffset: 0, pollTimer: null, edits: {} };
+const state = { sample: false, range: "ALL", mode: "paper", modeInfo: null, page: "overview", strategies: null, overview: null, commands: null, settings: null, job: null, jobOffset: 0, pollTimer: null, edits: {} };
 
 /* ------------------------------------------------------------------ helpers */
 function h(tag, props, ...children) {
@@ -158,6 +168,91 @@ function lineChart(points, opts) {
   return wrap;
 }
 
+
+/* ------------------------------------------------------------------ small visuals */
+function sparkline(values, color) {
+  const ns = "http://www.w3.org/2000/svg", W = 96, H = 36;
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("aria-hidden", "true");
+  if (values.length < 2) return svg;
+  const lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || 1;
+  const d = values.map((v, i) => `${i ? "L" : "M"}${((i * (W - 2)) / (values.length - 1) + 1).toFixed(1)},${(H - 3 - ((v - lo) * (H - 6)) / span).toFixed(1)}`).join(" ");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", d); path.setAttribute("fill", "none"); path.setAttribute("stroke", color);
+  path.setAttribute("stroke-width", "2"); path.setAttribute("stroke-linecap", "round"); path.setAttribute("stroke-linejoin", "round");
+  svg.append(path);
+  return svg;
+}
+const signed = (v, d = 2) => `${v > 0 ? "▲" : v < 0 ? "▼" : ""} ${Math.abs(v).toFixed(d)} %`;
+function change(v) { return h("span", { class: "chg " + (v >= 0 ? "up" : "down"), text: signed(v) }); }
+function ticker(name) { return h("span", { class: "tk" }, h("i", { text: String(name).replace(/[^A-Za-z0-9]/g, "").slice(0, 3).toUpperCase() }), name); }
+
+/* Sample data: made up here, in the browser, to show what the screens look like.
+   It is NOT market data and NOT a result of the system. It is always labelled. */
+function sampleOverview() {
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const series = []; let eq = 100000, peak = eq; const start = new Date(Date.UTC(2026, 0, 5));
+  for (let i = 0; i < 120; i++) {
+    const d = new Date(start.getTime() + i * 86400000); if (d.getUTCDay() === 0 || d.getUTCDay() === 6) continue;
+    eq *= 1 + (rnd() - 0.46) * 0.012; peak = Math.max(peak, eq);
+    series.push({ date: d.toISOString().slice(0, 10), equity: eq, cash: eq * 0.38, drawdown_pct: ((peak - eq) / peak) * 100 });
+  }
+  const day = (back) => series[series.length - 1 - back].date;
+  return {
+    currency: "USD", mode: "paper", pause: null, config_error: null, change_control: { status: "ok", detail: "" }, env: { BROKER_API_KEY: "present", BROKER_API_SECRET: "present" },
+    state: { queued_orders: 1 }, series,
+    positions: [
+      { component: "core", ticker: "SPY", shares: 42, entry_price: 512.4, stop_price: 489.1, status: "open" },
+      { component: "dip_buy", ticker: "QQQ", shares: 18.5, entry_price: 441.9, stop_price: 420.3, status: "open" },
+      { component: "breakout", ticker: "IWM", shares: 60, entry_price: 208.7, stop_price: 199.5, status: "open" },
+    ],
+    strategies: [{ component: "core", type: "core", state: "active" }, { component: "dip_buy", type: "dip_buy", state: "active" }, { component: "breakout", type: "breakout", state: "candidate" }],
+    trades: [
+      { session_date: day(2), ticker: "IWM", kind: "entry", side: "buy", qty: 60, fill_price: 208.7, ref_price: 208.55, component: "breakout" },
+      { session_date: day(9), ticker: "QQQ", kind: "entry", side: "buy", qty: 18.5, fill_price: 441.9, ref_price: 441.7, component: "dip_buy" },
+      { session_date: day(18), ticker: "XLF", kind: "stop", side: "sell", qty: 30, fill_price: 41.2, ref_price: 41.35, component: "dip_buy" },
+    ],
+    events: [],
+  };
+}
+function inRange(series, range) {
+  const n = { "1W": 5, "1M": 22, "3M": 66, ALL: series.length }[range] || series.length;
+  return series.slice(-Math.max(2, n));
+}
+
+/* ------------------------------------------------------------------ mode switch: PAPER TRADING / GO LIVE */
+function modeSwitch() {
+  const live = state.mode === "live";
+  return h("div", { class: "modeswitch", role: "group", "aria-label": "Trading mode" },
+    h("button", { class: "seg paper" + (live ? "" : " on"), "aria-pressed": String(!live), text: "PAPER TRADING", onclick: () => chooseMode("paper") }),
+    h("button", { class: "seg live" + (live ? " on" : ""), "aria-pressed": String(live), text: "GO LIVE", onclick: () => chooseMode("live") }));
+}
+async function chooseMode(target) {
+  if (target === state.mode) return;
+  if (target === "paper") {
+    try { await api("/api/mode", { body: { action: "paper" } }); toast("Back to paper trading."); } catch (err) { toast(err.message, true); }
+    return render();
+  }
+  let info;
+  try { info = await api("/api/mode"); } catch (err) { toast(err.message, true); return; }
+  const accept = h("input", { type: "checkbox", id: "live-accept" });
+  const phrase = h("input", { type: "text", autocomplete: "off", spellcheck: "false", maxlength: "80", placeholder: info.phrase });
+  const conds = h("ul", { class: "conds" }, info.conditions.map((c) => h("li", { class: c.ok ? "ok" : "bad" }, h("b", { text: (c.ok ? "OK  " : "MISSING  ") + c.label }), h("span", { class: "muted", text: ` ${c.detail}` }))));
+  const body = h("div", {},
+    h("pre", { class: "disclaimer", tabindex: "0", text: info.disclaimer.text }),
+    h("div", { class: "help", text: info.live_limit_factor ? `In live mode every risk limit is multiplied by ${info.live_limit_factor}.` : "" }),
+    conds,
+    h("label", { class: "check", for: "live-accept" }, accept, " I have read the disclaimer and I accept it."),
+    h("label", { text: `Type exactly: ${info.phrase}` }), phrase);
+  modal({ title: "Switch to LIVE trading", body, confirmLabel: "Switch to LIVE", danger: true,
+    onConfirm: async () => {
+      try { await api("/api/mode", { body: { action: "live", accepted: accept.checked, phrase: phrase.value } }); }
+      catch (err) { toast(err.message, true); return false; }
+      toast("LIVE mode is ON. Orders will use real money.", true);
+      render();
+    } });
+}
+
 /* ------------------------------------------------------------------ pages */
 function banner(kind, title, text) {
   return h("div", { class: "banner " + kind }, h("div", {}, h("b", { text: title }), text));
@@ -165,56 +260,65 @@ function banner(kind, title, text) {
 function renderOverview(o) {
   const cur = o.currency;
   const out = h("div", { class: "stack" });
+  if (o.sample) out.append(h("div", { class: "sample-bar" }, h("span", {}, h("b", { text: "SAMPLE DATA" }), " Made-up numbers to show how the screens look. They are not market data and not a result of this system."),
+    h("button", { class: "btn small", text: "Back to my data", onclick: () => { state.sample = false; render(); } })));
   if (o.config_error) out.append(banner("bad", "The configuration has a problem", o.config_error));
   if (o.pause) out.append(banner("bad", "The system is PAUSED", `${dash(o.pause.reason)} (${dash(o.pause.origin)}, ${dash(o.pause.time_utc)}). Only exits are built until you resume from the Run page.`));
   if (o.change_control.status === "drift") out.append(banner("bad", "Configuration changed outside the change log", o.change_control.detail + ". The evening cycle only allows exits."));
-  const keysOk = o.env.BROKER_API_KEY === "present" && o.env.BROKER_API_SECRET === "present";
-  const cc = o.change_control.status;
-  const pills = [
-    ["Mode: " + String(o.mode).toUpperCase(), o.mode === "paper" ? "ok" : "bad"],
-    [o.pause ? "Paused" : "Running", o.pause ? "bad" : "ok"],
-    [cc === "ok" ? "Change control: matches log" : cc === "no_baseline" ? "Change control: setup phase" : "Change control: " + cc, cc === "ok" ? "ok" : cc === "no_baseline" ? "warn" : "bad"],
-    [keysOk ? "Broker keys: present" : "Broker keys: " + (o.env.BROKER_API_KEY || "missing"), keysOk ? "ok" : "warn"],
-  ];
-  out.append(h("div", { class: "pills" }, pills.map(([text, kind]) => h("span", { class: "pill " + kind }, h("i", { class: "dot" }), text))));
 
   const s = o.series, last = s[s.length - 1];
   if (!s.length) {
-    out.append(h("div", { class: "hero" }, h("h2", { text: "No paper trading data yet" }),
-      h("p", { text: "The charts and figures appear after the first evening and morning cycles have run on your paper account. To see how the system works right now, run the example: it uses made-up data and a fake broker, so nothing is sent anywhere." }),
-      h("button", { class: "btn light", text: "Open the Run page", onclick: () => go("run") })));
+    out.append(h("div", { class: "stage" },
+      h("div", { class: "eyebrow", text: "Paper account · waiting for the first cycle" }),
+      h("h2", { text: "Your trading system is installed. Now let it work." }),
+      h("p", { text: "Charts, positions and executions fill this screen after the first evening and morning cycles on your paper account. Nothing is sent anywhere until you connect a broker, and even then it is a simulated account." }),
+      h("div", { class: "row" }, h("button", { class: "btn primary", text: "Open the Run page", onclick: () => go("run") }),
+        h("button", { class: "btn", text: "Preview with sample data", onclick: () => { state.sample = true; render(); } })),
+      h("div", { class: "feats" },
+        h("div", { class: "feat" }, h("b", { text: "Your strategies" }), "Drop a strategy folder in, press Load, backtest it from the interface."),
+        h("div", { class: "feat" }, h("b", { text: "Built-in safety" }), "Risk limits that only reduce, a pause switch and a change log you cannot bypass by accident."),
+        h("div", { class: "feat" }, h("b", { text: "Paper first" }), "Every session starts in paper trading. Live needs a disclaimer, separate keys and a fresh preflight."))));
   } else {
-    out.append(h("div", { class: "kpis" },
-      h("div", { class: "kpi accent" }, h("div", { class: "label", text: "Equity" }), h("div", { class: "value", text: money(last.equity, cur) }), h("div", { class: "note", text: "on " + last.date })),
-      h("div", { class: "kpi" }, h("div", { class: "label", text: "Cash" }), h("div", { class: "value", text: money(last.cash, cur) }), h("div", { class: "note", text: "on " + last.date })),
-      h("div", { class: "kpi" }, h("div", { class: "label", text: "Drawdown" }), h("div", { class: "value", text: pct(last.drawdown_pct) }), h("div", { class: "note", text: "from the highest equity" })),
-      h("div", { class: "kpi" }, h("div", { class: "label", text: "Open positions" }), h("div", { class: "value", text: String(o.positions.length) }), h("div", { class: "note", text: `${o.state.queued_orders} order(s) queued` }))));
-    const eq = h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Equity" }), h("span", { class: "muted", text: `${s[0].date} to ${last.date}` })));
-    eq.append(lineChart(s.map((p) => ({ x: p.date, y: p.equity })), { color: "#2f6fed", fmt: (v) => num(v, 0), label: "Account equity over time", height: 250 }));
-    eq.append(h("p", { class: "hint", text: "Paper money, not real. The first days are mostly noise: a short history says little." }));
-    const dd = h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Drawdown" }), h("span", { class: "muted", text: "drop from the highest equity" })));
-    dd.append(lineChart(s.map((p) => ({ x: p.date, y: -p.drawdown_pct })), { color: "#d92d20", fmt: (v) => `${v.toFixed(1)}%`, label: "Drawdown over time", height: 170, zero: 0 }));
-    out.append(eq, dd);
+    const view = inRange(s, state.range), first = view[0].equity, now = view[view.length - 1].equity;
+    const gain = ((now / first) - 1) * 100, ddVals = view.map((p) => p.drawdown_pct);
+    const ranges = h("div", { class: "ranges", role: "group", "aria-label": "Range" }, ["1W", "1M", "3M", "ALL"].map((r) => h("button", { class: state.range === r ? "on" : "", text: r, onclick: () => { state.range = r; render(); } })));
+    const hero = h("div", { class: "card" },
+      h("div", { class: "hero-top" },
+        h("div", {}, h("div", { class: "eyebrow", text: o.sample ? "Sample equity" : "Paper account equity" }),
+          h("div", { style: "display:flex;align-items:center;gap:12px;flex-wrap:wrap" }, h("div", { class: "bignum", text: money(last.equity, cur) }), change(gain))),
+        ranges),
+      lineChart(view.map((p) => ({ x: p.date, y: p.equity })), { color: gain >= 0 ? "#16c784" : "#ea3943", fmt: (v) => num(v, 0), label: "Account equity over time", height: 270 }),
+      h("p", { class: "hint", text: o.sample ? "Made-up numbers for illustration." : `Paper money, not real. ${s[0].date} to ${last.date}. A short history says little.` }));
+    const exposure = o.positions.length;
+    const minis = h("div", { class: "minis" },
+      h("div", { class: "card mini" }, h("div", { class: "label", text: "Drawdown" }), h("div", { class: "val " + (last.drawdown_pct > 0 ? "down" : ""), text: pct(last.drawdown_pct) }), sparkline(ddVals.map((v) => -v), "#ea3943")),
+      h("div", { class: "card mini" }, h("div", { class: "label", text: "Cash" }), h("div", { class: "val", text: money(last.cash, cur) }), sparkline(view.map((p) => p.cash), "#3861fb")),
+      h("div", { class: "card mini" }, h("div", { class: "label", text: "Open positions" }), h("div", { class: "val", text: `${exposure}` }), h("span", { class: "muted", style: "grid-column:2;grid-row:1 / span 2;font-size:12.5px", text: `${o.state.queued_orders} queued` })),
+      h("div", { class: "card promo" }, h("h3", { text: `Built with «${BOOK.title}»` }),
+        h("p", { text: "Every module you see here is built step by step in the book, with prompts you copy into Claude. Paper trading first, always." }),
+        BOOK.url ? h("a", { class: "btn light", href: BOOK.url, target: "_blank", rel: "noopener noreferrer", text: "Get the book" }) : ""));
+    out.append(h("div", { class: "dash" }, hero, minis));
   }
 
   out.append(h("div", { class: "cols" },
     h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Open positions" })),
-      table([{ key: "component", label: "Part" }, { key: "ticker", label: "Ticker" }, { key: "shares", label: "Shares", num: true, render: (v) => num(v, 4) },
+      table([{ key: "component", label: "Part" }, { key: "ticker", label: "Ticker", render: (v) => ticker(v) }, { key: "shares", label: "Shares", num: true, render: (v) => num(v, 4) },
         { key: "entry_price", label: "Entry", num: true, render: (v) => num(v) }, { key: "stop_price", label: "Stop", num: true, render: (v) => num(v) },
+        { key: "stop_price", label: "To stop", num: true, render: (v, r) => r.entry_price ? h("span", { class: "down", text: `${(((v / r.entry_price) - 1) * 100).toFixed(1)} %` }) : "—" },
         { key: "status", label: "Status", render: (v) => v ? tag(v, v === "open" ? "ok" : "warn") : "—" }], o.positions, "No open position", "The system holds nothing right now.")),
     h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Strategies" })),
       table([{ key: "component", label: "Component" }, { key: "type", label: "Type" },
         { key: "state", label: "State", render: (v) => tag(dash(v), v === "active" ? "ok" : v === "out" || v === "review" ? "bad" : "warn") }], o.strategies, "No strategy loaded", "Check config/strategies.yaml."))));
 
   out.append(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Latest executions" }), h("span", { class: "muted", text: "newest first" })),
-    table([{ key: "session_date", label: "Date" }, { key: "ticker", label: "Ticker" }, { key: "kind", label: "Kind", render: (v) => v ? tag(v, v === "stop" ? "bad" : "") : "—" },
-      { key: "side", label: "Side" }, { key: "qty", label: "Shares", num: true, render: (v) => num(v, 4) }, { key: "fill_price", label: "Fill price", num: true, render: (v) => num(v) },
+    table([{ key: "session_date", label: "Date" }, { key: "ticker", label: "Ticker", render: (v) => ticker(v) }, { key: "kind", label: "Kind", render: (v) => v ? tag(v, v === "stop" ? "bad" : "") : "—" },
+      { key: "side", label: "Side", render: (v) => v ? h("span", { class: String(v).toLowerCase() === "buy" ? "up" : "down", text: String(v).toUpperCase() }) : "—" }, { key: "qty", label: "Shares", num: true, render: (v) => num(v, 4) }, { key: "fill_price", label: "Fill price", num: true, render: (v) => num(v) },
       { key: "ref_price", label: "Reference", num: true, render: (v) => num(v) }, { key: "component", label: "Part" }], o.trades, "No execution yet", "Fills appear here after the first morning check.")));
 
   out.append(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Warnings and problems" }), h("span", { class: "muted", text: "last 7 days" })),
     table([{ key: "time_utc", label: "Time (UTC)" }, { key: "level", label: "Level", render: (v) => tag(dash(v), v === "CRITICAL" ? "bad" : "warn") }, { key: "code", label: "Code" }, { key: "message", label: "Message" }],
       o.events, "All quiet", "No WARNING or CRITICAL event in the last 7 days.")));
-  out.append(h("p", { class: "muted", text: "Paper trading only. Nothing here is a forecast, a promise of return or financial advice." }));
+  out.append(h("p", { class: "muted", text: "Nothing here is a forecast, a promise of return or financial advice." }));
   return out;
 }
 
@@ -231,7 +335,7 @@ function renderRun() {
     if (!groups[g]) continue;
     out.append(h("div", {}, h("div", { class: "group-title", text: titles[g] }),
       h("div", { class: "cmd-grid" }, groups[g].map((c) => h("div", { class: "cmd" },
-        h("div", { class: "row" }, h("h3", { text: c.label }), c.level === "paper" ? tag("paper account", "warn") : c.level === "write" ? tag("writes files", "") : tag("read only", "ok")),
+        h("div", { class: "row" }, h("h3", { text: state.mode === "live" && c.level === "paper" ? c.label.replace("(paper)", "(LIVE)") : c.label }), c.level === "paper" ? tag(state.mode === "live" ? "LIVE account" : "paper account", state.mode === "live" ? "bad" : "warn") : c.level === "write" ? tag("writes files", "") : tag("read only", "ok")),
         h("p", { text: c.description }),
         h("div", { class: "row" }, h("span", {}), h("button", { class: "btn primary small", text: "Run", onclick: () => askRun(c) })))))));
   }
@@ -239,7 +343,8 @@ function renderRun() {
 }
 function askRun(c) {
   const fields = {};
-  const body = h("div", {}, c.confirm ? h("p", { text: c.confirm }) : h("p", { text: c.description }));
+  const realMoney = c.level === "paper" && state.mode === "live";
+  const body = h("div", {}, realMoney ? h("p", { class: "danger-text", text: "LIVE MODE: this sends REAL orders with REAL money to your real account. The script refuses to run if it is not the right moment or if a safety check fails. Continue?" }) : c.confirm ? h("p", { text: c.confirm }) : h("p", { text: c.description }));
   for (const p of c.params) {
     const input = h("input", { type: "text", autocomplete: "off", maxlength: "300" });
     fields[p.name] = input;
@@ -251,7 +356,7 @@ function askRun(c) {
     try { await startJob(c, params); } catch (err) { toast(err.message, true); return false; }
   };
   if (!c.confirm && !c.params.length) { go2(); return; }
-  modal({ title: c.label, body, confirmLabel: c.level === "paper" ? "Run on paper account" : "Run", danger: c.level === "paper", onConfirm: go2 });
+  modal({ title: c.label, body, confirmLabel: realMoney ? "Run with REAL money" : c.level === "paper" ? "Run on paper account" : "Run", danger: c.level === "paper", onConfirm: go2 });
 }
 async function startJob(c, params) {
   const job = await api("/api/run", { body: { command: c.id, params, confirmed: true } });
@@ -313,6 +418,46 @@ function askBacktest(i) {
   modal({ title: `Backtest: ${i.name}`, confirmLabel: "Run backtest",
     body: h("p", { text: "This simulates the strategy on the selection window, with costs, and records one attempt in docs/experiments.csv. The locked window is not read and the strategy stays a candidate. A result here proves nothing yet." }),
     onConfirm: async () => { try { await startJob({ id: "strategy_backtest" }, { id: i.id }); } catch (err) { toast(err.message, true); return false; } } });
+}
+
+function renderBroker(b) {
+  const out = h("div", { class: "stack" });
+  out.append(banner("info", "Paper trading is the default",
+    "The system starts in PAPER trading: the SIMULATED account of Alpaca, no real money. Live trading needs the LIVE keys below and the GO LIVE switch at the top, which asks you to accept a disclaimer. "
+    + "Your keys are written to the .env file on this computer, are never shown again and each kind is sent only to its own Alpaca address."));
+  const kv = h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Connection" }),
+    b.ready ? tag("keys present", "ok") : tag("keys missing", "warn")),
+    h("div", { class: "muted meta", text: `Provider: ${b.provider}   ·   Mode: ${b.mode}   ·   Address: ${b.endpoint || "—"}   ·   .env file: ${b.env_file ? "found" : "not created yet"}` }));
+  out.append(kv);
+  const inputs = {};
+  const form = h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Paper keys" })));
+  const liveForm = h("div", { class: "card live-card" }, h("div", { class: "card-head" }, h("h2", { text: "Live keys (real money)" })),
+    h("div", { class: "help", text: "Optional. Fill them in only if you plan to use GO LIVE. They are separate from the paper keys, so one kind can never be used by mistake in place of the other." }));
+  const names = { present: "saved", missing: "missing", "to fill in": "to fill in", "no .env file": "missing" };
+  for (const f of b.fields) {
+    const input = h("input", { type: "password", autocomplete: "off", spellcheck: "false", maxlength: "200", placeholder: f.status === "present" ? "saved: leave empty to keep it" : "paste here" });
+    inputs[f.key] = input;
+    (f.group === "live" ? liveForm : form).append(h("div", { class: "row" }, h("label", { text: f.label }), tag(names[f.status] || f.status, f.status === "present" ? "ok" : f.required ? "warn" : "")),
+      h("div", { class: "help", text: f.help }), input);
+  }
+  const save = h("button", { class: "btn primary", text: "Save keys", onclick: async () => {
+    const changes = {};
+    for (const [k, el] of Object.entries(inputs)) if (el.value.trim()) changes[k] = el.value;
+    try {
+      const res = await api("/api/broker", { body: { changes } });
+      for (const el of Object.values(inputs)) el.value = "";
+      toast(`Saved: ${res.saved.join(", ")}`);
+      render();
+    } catch (err) { toast(err.message, true); }
+  } });
+  liveForm.append(h("div", { class: "row gap-top" }, h("span", { class: "muted", text: "Empty fields are left as they are." }), save));
+  out.append(form, liveForm);
+  out.append(h("div", { class: "card console-card", id: "console-card" }, h("div", { class: "card-head" }, h("h2", { text: "Test" }), h("span", { id: "job-chip" })),
+    h("pre", { class: "console", id: "console", text: "Press a button: the result appears here. Neither test shows a key and neither sends an order." }),
+    h("div", { class: "row gap-top" }, h("span", {}), h("span", {},
+      h("button", { class: "btn small", text: "Check the keys file", onclick: () => startJob({ id: "check_env" }, {}).catch((e) => toast(e.message, true)) }), " ",
+      h("button", { class: "btn small primary", text: "Test the connection", onclick: () => startJob({ id: "check_broker" }, {}).catch((e) => toast(e.message, true)) })))));
+  return out;
 }
 
 function renderSettings(s) {
@@ -378,7 +523,7 @@ function renderHelp() {
         li("Run the daily cycles", "Evening cycle after the close, morning check after the open. Use the dry-run versions first."))),
     h("div", { class: "card" }, h("h2", { text: "Safety notes" }),
       h("ul", {}, [
-        "Paper trading only: the system refuses any other mode and any address that is not the paper one.",
+        "Paper trading is the default and every start of this page goes back to it. Live trading (real money) needs the live keys, a recent full preflight, the disclaimer and a typed phrase.",
         "This page works only on this computer. Nobody on your network or on the internet can open it.",
         "Your keys are never shown here: only whether each one is present.",
         "The settings file is read only once change control is active: changes go through the change log, not through a form.",
@@ -388,11 +533,30 @@ function renderHelp() {
 
 /* ------------------------------------------------------------------ shell and routing */
 function shell() {
-  const nav = h("nav", { class: "nav", "aria-label": "Main" }, PAGES.map((p) => h("button", { "data-page": p.id, onclick: () => go(p.id) }, h("span", { html: ICONS[p.id === "overview" ? "overview" : p.id] }), h("span", { class: "lbl", text: p.label }))));
-  const side = h("aside", { class: "side" }, h("div", { class: "brand" }, h("div", { class: "brand-mark", text: "TS" }), h("div", {}, h("div", { class: "brand-name", text: "Trading System" }), h("div", { class: "brand-sub", text: "Paper trading" }))), nav,
-    h("div", { class: "side-foot" }, h("b", { text: "Local only. " }), "This page runs on your computer and talks to nothing else. Your keys are never shown."));
+  const nav = h("nav", { class: "nav", "aria-label": "Main" }, PAGES.map((p) => h("button", { "data-page": p.id, onclick: () => go(p.id) }, h("span", { html: ICONS[p.id] }), h("span", { class: "lbl", text: p.label }))));
+  const side = h("header", { class: "side" }, h("div", { class: "brand" }, h("div", { class: "brand-mark", text: "TS" }), h("div", {}, h("div", { class: "brand-name", text: "Trading System" }), h("div", { class: "brand-sub", text: "Algorithmic trading with AI" }))), nav,
+    h("div", { class: "tools", id: "tools" }));
+  const strip = h("div", { class: "ticker", id: "ticker" });
   const main = h("main", { class: "main", id: "main" });
-  document.getElementById("app").replaceChildren(h("div", { class: "shell" }, side, main));
+  const foot = h("footer", { class: "side-foot" }, h("b", { text: "Local only. " }), "This page runs on your computer and talks to nothing else. Your keys are never shown. Nothing here is a forecast, a promise of return or financial advice.");
+  document.getElementById("app").replaceChildren(h("div", { class: "shell" }, side, strip, main, foot));
+}
+function paintTools(o) {
+  if (o && o.sample) o = null; // sample numbers never go in the top strip
+  const themeBtn = h("button", { class: "iconbtn", title: "Light / dark", "aria-label": "Switch light or dark theme", html: ICONS.sun, onclick: () => { applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light"); } });
+  document.getElementById("tools").replaceChildren(modeSwitch(), themeBtn);
+  const strip = document.getElementById("ticker");
+  const last = o && o.series && o.series.length ? o.series[o.series.length - 1] : null;
+  const item = (label, value, cls) => [h("span", {}, label, h("b", { class: cls || "", text: value })), h("i", { class: "sep" })];
+  const cells = [item("Mode", String(state.mode).toUpperCase(), state.mode === "live" ? "down" : "up")];
+  if (o) {
+    cells.push(item("Status", o.pause ? "PAUSED" : "Running", o.pause ? "down" : "up"));
+    cells.push(item("Equity", last ? money(last.equity, o.currency) : "—"));
+    cells.push(item("Drawdown", last ? pct(last.drawdown_pct) : "—", last && last.drawdown_pct > 0 ? "down" : ""));
+    cells.push(item("Positions", String((o.positions || []).length)));
+    cells.push(item("Queued orders", String((o.state || {}).queued_orders ?? "—")));
+  }
+  strip.replaceChildren(...cells.flat().slice(0, -1));
 }
 function go(page) { location.hash = page; }
 async function render() {
@@ -400,19 +564,23 @@ async function render() {
   document.querySelectorAll(".nav button").forEach((b) => b.classList.toggle("active", b.dataset.page === page.id));
   const main = document.getElementById("main");
   const refreshBtn = h("button", { class: "btn small", html: ICONS.refresh + " Refresh", onclick: () => refresh(false) });
-  const head = h("div", { class: "top" }, h("div", {}, h("h1", { text: page.title }), h("div", { class: "sub", text: page.sub })), page.id === "overview" || page.id === "reports" ? refreshBtn : page.id === "strategies" ? h("button", { class: "btn small", html: ICONS.refresh + " Load / refresh", onclick: () => refresh(false) }) : "");
-  main.replaceChildren(head, h("div", { class: "muted", text: "Loading…" }));
+  try { state.modeInfo = await api("/api/mode"); state.mode = state.modeInfo.mode; } catch (err) { state.mode = "paper"; }
+  paintTools(state.overview);
+  const head = h("div", { class: "top" }, h("div", {}, h("h1", { text: page.title }), h("div", { class: "sub", text: page.sub })), h("div", { class: "acts" }, page.id === "overview" || page.id === "reports" ? refreshBtn : page.id === "strategies" ? h("button", { class: "btn small", html: ICONS.refresh + " Load / refresh", onclick: () => refresh(false) }) : ""));
+  const liveBar = state.mode === "live" ? banner("bad", "LIVE MODE: REAL MONEY", "Orders sent from this system now use your real account, with tighter limits. Press PAPER TRADING to go back.") : "";
+  main.replaceChildren(head, liveBar, h("div", { class: "muted", text: "Loading…" }));
   try {
     let content;
-    if (page.id === "overview" || page.id === "reports") { state.overview = await api("/api/overview"); content = page.id === "overview" ? renderOverview(state.overview) : renderReports(state.overview); }
-    else if (page.id === "run") { if (!state.commands) state.commands = (await api("/api/commands")).commands; content = renderRun(); }
+    if (page.id === "overview" || page.id === "reports") { state.overview = state.sample && page.id === "overview" ? Object.assign(sampleOverview(), { sample: true, mode: state.mode }) : await api("/api/overview"); paintTools(state.overview); content = page.id === "overview" ? renderOverview(state.overview) : renderReports(state.overview); }
+    else if (page.id === "run") { paintTools(state.overview); if (!state.commands) state.commands = (await api("/api/commands")).commands; content = renderRun(); }
     else if (page.id === "strategies") { state.strategies = await api("/api/strategies"); content = renderStrategies(state.strategies); }
+    else if (page.id === "broker") { content = renderBroker(await api("/api/broker")); }
     else if (page.id === "settings") { state.settings = await api("/api/settings").catch((e) => ({ error: e.message })); content = state.settings.error ? banner("bad", "Settings not available", state.settings.error) : renderSettings(state.settings); }
     else content = renderHelp();
-    main.replaceChildren(head, content);
-    if ((page.id === "run" || page.id === "strategies") && state.job) { state.jobOffset = 0; document.getElementById("console").textContent = ""; pollJob(); }
+    main.replaceChildren(head, liveBar, content);
+    if ((page.id === "run" || page.id === "strategies" || page.id === "broker") && state.job) { state.jobOffset = 0; document.getElementById("console").textContent = ""; pollJob(); }
   } catch (err) {
-    main.replaceChildren(head, banner("bad", "Could not load this page", err.message));
+    main.replaceChildren(head, liveBar, banner("bad", "Could not load this page", err.message));
   }
 }
 async function loadSettings() { if (state.page === "settings") await render(); }

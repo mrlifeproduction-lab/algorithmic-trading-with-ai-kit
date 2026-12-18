@@ -18,6 +18,7 @@ import pandas as pd
 
 from tsystem.execution import orders as od
 from tsystem.execution import state as st
+from tsystem.execution import trading_mode
 from tsystem.execution.broker_base import (
     AccountInfo,
     Broker,
@@ -40,6 +41,7 @@ class DryRunBroker(Broker):
 
     def __init__(self, inner: Broker) -> None:
         self._inner = inner
+        self.mode = getattr(inner, "mode", "paper")
         self.submitted: list[OrderRequest] = []     # requests that WOULD have been sent
         self.canceled: list[str] = []               # cancellations that WOULD have been sent
 
@@ -105,6 +107,7 @@ def plan_orders(cfg: dict[str, Any], data: dict[str, pd.DataFrame], state: dict[
     4) target weights (single source) with the equity state taken from the account;
     5) orders (14.2) with the last close as reference price.
     """
+    cfg = trading_mode.cfg_for_broker(cfg, broker)       # live: tighter limits (can only reduce)
     work = st.copy_state(state)
     result = DryRunPlan(as_of=as_of.isoformat(), outcome="planned")
     report = reconcile(work, broker, cfg, as_of)           # never modifies state or broker

@@ -427,3 +427,153 @@ def test_page_script_never_inserts_server_text_as_html():
     uses = [line for line in js.splitlines() if "html:" in line or "innerHTML" in line or "insertAdjacentHTML" in line]
     allowed = ("ICONS", "refresh", "// only constant icon strings")
     assert all(any(a in line for a in allowed) for line in uses), uses
+
+
+# ---------------------------------------------------------------- the Broker page (paper keys)
+
+NEW_KEY, NEW_SECRET = "PKTESTKEYID1234", "SecretValue-ABCDEF-9876"
+
+
+def test_broker_page_never_returns_a_value(running):
+    app, _ = running
+    status, _, raw = call(app, "GET", "/api/broker")
+    body = json.loads(raw)
+    assert status == 200 and body["mode"] == "paper" and body["endpoint"].startswith("https://paper-api.")
+    assert FAKE_SECRET.encode() not in raw
+    states = {f["key"]: f["status"] for f in body["fields"]}
+    assert states["BROKER_API_KEY"] == "present" and states["BROKER_API_SECRET"] == "to fill in"
+    assert body["ready"] is False
+
+
+def test_broker_save_writes_only_the_given_keys_and_forces_paper(running):
+    app, _ = running
+    env = app.root / ".env"
+    env.write_text("# my note\nBROKER_API_KEY=PUT_YOUR_KEY_HERE\nBROKER_API_SECRET=PUT_YOUR_KEY_HERE\nBROKER_PAPER=false\n"
+                   "ALERT_CHAT_ID=424242\nOTHER=keep-me\n", encoding="utf-8")
+    status, _, raw = post(app, "/api/broker", {"changes": {"BROKER_API_KEY": NEW_KEY, "BROKER_API_SECRET": NEW_SECRET,
+                                                           "ALERT_BOT_TOKEN": ""}})
+    assert status == 200 and json.loads(raw)["saved"] == ["BROKER_API_KEY", "BROKER_API_SECRET"]
+    assert NEW_KEY.encode() not in raw and NEW_SECRET.encode() not in raw
+    lines = env.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "# my note" and "OTHER=keep-me" in lines and "ALERT_CHAT_ID=424242" in lines
+    assert f"BROKER_API_KEY={NEW_KEY}" in lines and f"BROKER_API_SECRET={NEW_SECRET}" in lines
+    assert "BROKER_PAPER=true" in lines and "BROKER_PAPER=false" not in lines
+    assert not any(l.startswith("ALERT_BOT_TOKEN") for l in lines)      # an empty field adds nothing
+    after = call(app, "GET", "/api/broker")[2]
+    assert json.loads(after)["ready"] is True and NEW_SECRET.encode() not in after
+    assert NEW_SECRET not in (app.root / "logs" / "web_actions.csv").read_text(encoding="utf-8")
+    assert "BROKER_API_KEY" in (app.root / "logs" / "web_actions.csv").read_text(encoding="utf-8")
+    import os
+    if os.name == "posix":
+        assert (env.stat().st_mode & 0o077) == 0
+    assert not [p for p in app.root.iterdir() if p.name.startswith(".env.")]      # no temporary copy left
+
+
+def test_broker_save_creates_the_file_and_keeps_other_keys(running):
+    app, _ = running
+    (app.root / ".env").unlink()
+    assert post(app, "/api/broker", {"changes": {"BROKER_API_KEY": NEW_KEY}})[0] == 200
+    assert (app.root / ".env").read_text(encoding="utf-8").splitlines() == [f"BROKER_API_KEY={NEW_KEY}", "BROKER_PAPER=true"]
+    assert post(app, "/api/broker", {"changes": {"BROKER_API_SECRET": NEW_SECRET}})[0] == 200
+    text = (app.root / ".env").read_text(encoding="utf-8")
+    assert f"BROKER_API_KEY={NEW_KEY}" in text and text.count("BROKER_PAPER") == 1
+
+
+@pytest.mark.parametrize("changes,text", [
+    ({"BROKER_API_KEY": "AKLIVEKEY123456"}, "LIVE account"),
+    ({"BROKER_API_KEY": "has space 12345"}, "use only letters"),
+    ({"BROKER_API_KEY": "a\\nb=c1234567"}, "use only letters"),
+    ({"BROKER_API_KEY": "x" * 300}, "use only letters"),
+    ({"BROKER_API_KEY": "abc"}, "too short"),
+    ({"BROKER_PAPER": "false"}, "Unknown field"),
+    ({"BROKER_LIVE_KEY": "PKTESTKEYID1234"}, "Unknown field"),
+    ({"BROKER_API_KEY": ""}, "Nothing to save"),
+    ({}, "Nothing to save"),
+])
+def test_broker_save_refuses_bad_input_without_echoing_it(running, changes, text):
+    app, _ = running
+    before = (app.root / ".env").read_text(encoding="utf-8")
+    status, _, raw = post(app, "/api/broker", {"changes": changes})
+    assert status == 400 and text in json.loads(raw)["error"]
+    for v in changes.values():
+        if len(str(v)) > 5:
+            assert str(v).encode() not in raw
+    assert (app.root / ".env").read_text(encoding="utf-8") == before
+
+
+def test_broker_save_needs_the_session_token(running):
+    app, _ = running
+    assert post(app, "/api/broker", {"changes": {"BROKER_API_KEY": NEW_KEY}}, token=None)[0] == 403
+    assert post(app, "/api/broker", {"changes": {"BROKER_API_KEY": NEW_KEY}}, token="wrong")[0] == 403
+
+
+def test_status_words_of_check_env_are_not_masked_but_values_are():
+    text = "BROKER_API_KEY: present\nBROKER_API_SECRET: to fill in\nALERT_BOT_TOKEN: missing\nBROKER_API_KEY=abc123SECRET\n"
+    out = cm.mask_secrets(text)
+    assert "BROKER_API_KEY: present" in out and "BROKER_API_SECRET: to fill in" in out and "ALERT_BOT_TOKEN: missing" in out
+    assert "abc123SECRET" not in out and "BROKER_API_KEY=***" in out
+
+
+# ---------------------------------------------------------------- the mode switch (PAPER TRADING / GO LIVE)
+
+LIVE_ENV_LINES = "LIVE_BROKER_API_KEY=AKFAKELIVEKEY001\nLIVE_BROKER_API_SECRET=FAKE-LIVE-SECRET-001\n"
+
+
+def _ready_for_live(app):
+    from tsystem.execution import trading_mode as tm
+    with (app.root / ".env").open("a", encoding="utf-8") as f:
+        f.write(LIVE_ENV_LINES)
+    (app.root / "state").mkdir(exist_ok=True)
+    (app.root / tm.PREFLIGHT_FILE).write_text(json.dumps(
+        {"time_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "ok": True, "tests_run": True, "mode": "paper"}),
+        encoding="utf-8")
+    return tm
+
+
+def test_mode_page_starts_in_paper_and_lists_what_is_missing(running):
+    app, _ = running
+    body = json.loads(call(app, "GET", "/api/mode")[2])
+    assert body["mode"] == "paper" and body["phrase"] == "I ACCEPT THE RISK OF LIVE TRADING"
+    assert "REAL MONEY" in body["disclaimer"]["text"] and body["live_limit_factor"] == 0.5
+    assert [c["ok"] for c in body["conditions"]] == [False, False]
+    assert FAKE_SECRET.encode() not in call(app, "GET", "/api/mode")[2]
+
+
+def test_going_live_is_refused_step_by_step_and_needs_the_session_token(running):
+    app, _ = running
+    live = {"action": "live", "accepted": True, "phrase": "I ACCEPT THE RISK OF LIVE TRADING"}
+    assert post(app, "/api/mode", live, token=None)[0] == 403
+    status, _, raw = post(app, "/api/mode", live)
+    assert status == 400 and "Live keys" in json.loads(raw)["error"]               # keys and preflight missing
+    tm = _ready_for_live(app)
+    assert post(app, "/api/mode", {**live, "accepted": False})[0] == 400
+    assert post(app, "/api/mode", {**live, "phrase": "yes"})[0] == 400
+    assert post(app, "/api/mode", {"action": "dance"})[0] == 400
+    assert tm.read_mode(app.root) == "paper"
+    status, _, raw = post(app, "/api/mode", live)
+    assert status == 200 and json.loads(raw)["mode"] == "live" and tm.read_mode(app.root) == "live"
+    assert json.loads(call(app, "GET", "/api/overview")[2])["mode"] == "live"
+    assert "LIVE" in (app.root / "logs" / "web_actions.csv").read_text(encoding="utf-8")
+    status, _, raw = post(app, "/api/mode", {"action": "paper"})
+    assert status == 200 and tm.read_mode(app.root) == "paper"
+
+
+def test_live_keys_go_to_their_own_fields_and_are_never_mixed(running):
+    app, _ = running
+    assert post(app, "/api/broker", {"changes": {"LIVE_BROKER_API_KEY": "PKPAPERLOOKING001"}})[0] == 400
+    assert post(app, "/api/broker", {"changes": {"BROKER_API_KEY": "AKLIVELOOKING0001"}})[0] == 400
+    status, _, raw = post(app, "/api/broker", {"changes": {"LIVE_BROKER_API_KEY": "AKFAKELIVEKEY001",
+                                                           "LIVE_BROKER_API_SECRET": "FAKE-LIVE-SECRET-001"}})
+    assert status == 200 and b"FAKE-LIVE-SECRET-001" not in raw
+    lines = (app.root / ".env").read_text(encoding="utf-8").splitlines()
+    assert "LIVE_BROKER_API_KEY=AKFAKELIVEKEY001" in lines and "BROKER_PAPER=true" in lines
+    assert any(l.startswith("BROKER_API_KEY=") and "AK" not in l.split("=")[1][:2] for l in lines)
+    body = call(app, "GET", "/api/broker")[2]
+    assert b"FAKE-LIVE-SECRET-001" not in body and {f["group"] for f in json.loads(body)["fields"]} == {"broker", "alerts", "live"}
+
+
+def test_an_interface_restart_switches_live_off(running):
+    app, _ = running
+    tm = _ready_for_live(app)
+    tm.activate_live(app.root, True, tm.ACCEPT_PHRASE)
+    assert tm.reset_to_paper_at_start(app.root) is True and tm.read_mode(app.root) == "paper"

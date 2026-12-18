@@ -24,7 +24,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from tsystem.config.config import ConfigError
-from tsystem.web import data, settings_edit
+from tsystem.web import broker_edit, data, mode_edit, settings_edit
 from tsystem.web.commands import CommandError, JobManager, public_commands
 
 HOST = "127.0.0.1"
@@ -134,6 +134,10 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
                     self._json({"commands": public_commands()})
                 elif path == "/api/settings":
                     self._settings_get()
+                elif path == "/api/broker":
+                    self._broker_get()
+                elif path == "/api/mode":
+                    self._json(mode_edit.describe(app.root, self._cfg_or_none()))
                 elif path == "/api/jobs":
                     self._json({"jobs": [j.public() | {"output": ""} for j in app.jobs.latest()]})
                 elif (job_match := JOB_PATH.match(path)) and not job_match.group(2):
@@ -169,6 +173,20 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
                 return
             self._json(settings_edit.describe(app.root, cfg))
 
+        def _cfg_or_none(self) -> Any:
+            try:
+                return data.load_checked_config(app.root)
+            except ConfigError:
+                return None
+
+        def _broker_get(self) -> None:
+            try:
+                cfg = data.load_checked_config(app.root)
+            except ConfigError as exc:
+                self._error(HTTPStatus.CONFLICT, f"The configuration is not valid: {exc}")
+                return
+            self._json(broker_edit.describe(app.root, cfg))
+
         def _job_get(self, job_id: str, query: str) -> None:
             job = app.jobs.get(job_id)
             if job is None:
@@ -198,11 +216,15 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
                 elif path == "/api/settings":
                     changes = settings_edit.apply_changes(app.root, body.get("changes") or {})
                     self._json({"saved": changes})
+                elif path == "/api/mode":
+                    self._json(mode_edit.apply(app.root, body))
+                elif path == "/api/broker":
+                    self._json({"saved": broker_edit.apply_changes(app.root, body.get("changes") or {})})
                 elif (job_match := JOB_PATH.match(path)) and job_match.group(2):
                     self._json({"stopped": app.jobs.stop(job_match.group(1))})
                 else:
                     self._error(HTTPStatus.NOT_FOUND, "Page not found.")
-            except (CommandError, settings_edit.SettingsError) as exc:
+            except (CommandError, settings_edit.SettingsError, broker_edit.BrokerError, mode_edit.ModeRequestError) as exc:
                 self._error(HTTPStatus.BAD_REQUEST, str(exc))
             except Exception as exc:  # noqa: BLE001
                 self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"Unexpected error: {type(exc).__name__}: {exc}")
@@ -229,12 +251,19 @@ def serve(root: Path, port: int = DEFAULT_PORT, open_browser: bool = True) -> in
     """Runs the server until Ctrl+C. Returns an exit code."""
     app = WebApp(root)
     try:
+        from tsystem.execution import trading_mode
+        if trading_mode.reset_to_paper_at_start(root):
+            print("Live trading was ON: it has been switched OFF. The interface always starts in paper trading.")
+    except OSError as exc:
+        print(f"ERROR: cannot write state/trading_mode.json: {exc}")
+        return 1
+    try:
         server = bind(app, port)
     except OSError as exc:
         print(f"ERROR: {exc}")
         return 1
     url = f"http://127.0.0.1:{app.port}/"
-    print("Trading system: local web interface (paper trading only)")
+    print("Trading system: local web interface (starts in paper trading)")
     print(f"Open this address in your browser: {url}")
     print("It works only on this computer. To stop it, press Ctrl+C in this window or close the window.")
     if open_browser:

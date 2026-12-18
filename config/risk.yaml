@@ -7,3 +7,4 @@ leverage_allowed: false        # no leverage in the basic system
 max_ticker_pct: 80             # maximum share of a single ticker (sum of core and sleeves), example
 max_risk_per_trade_pct: 0.5    # maximum loss per trade, in % of the account (with the stop), example
 pause_drawdown_pct: 15         # drop from the account peak beyond which the pause triggers, example
+live_limit_factor: 0.5      # LIVE mode only: every limit above is multiplied by this number (0 < x <= 1), so it is tighter than paper

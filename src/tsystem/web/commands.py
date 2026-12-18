@@ -28,7 +28,7 @@ MAX_PARAM_CHARS = 300
 DEFAULT_TIMEOUT_S = 15 * 60
 LONG_TIMEOUT_S = 45 * 60
 ACTIONS_LOG = "web_actions.csv"
-_SECRET = re.compile(r"(?i)\b([A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD))\b(\s*[=:]\s*)\S+")
+_SECRET = re.compile(r"(?i)\b([A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD))\b(\s*[=:]\s*)(?!(?:present|missing|to fill in)\b)\S+")
 
 
 class CommandError(ValueError):

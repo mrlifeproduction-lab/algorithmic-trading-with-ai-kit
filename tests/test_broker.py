@@ -117,10 +117,13 @@ def test_assert_paper_only_refuses_another_address(cfg: dict[str, Any]) -> None:
         aa.AlpacaPaperBroker(c, env=ENV, session=Session())
 
 
-def test_no_live_address_in_the_code() -> None:
+def test_only_the_two_documented_addresses_are_in_the_code() -> None:
+    """Rule 4 (rewritten by the author, docs/decisions/live_mode.md): the paper address and ONE live address, nothing else."""
     text = Path(aa.__file__).read_text(encoding="utf-8")
-    assert "https://api." not in text
-    assert text.count("https://") == 1  # the only paper address
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    assert aa.PAPER_BASE_URL == "https://paper-api.alpaca.markets" and aa.LIVE_BASE_URL == "https://api.alpaca.markets"
+    assert code.count("https://") == 2 and code.count("https://api.") == 1
+    assert "mode=\"live\"" not in code.replace("# ", "")   # nothing in the adapter selects live by itself
 
 
 def test_missing_keys(cfg: dict[str, Any]) -> None:

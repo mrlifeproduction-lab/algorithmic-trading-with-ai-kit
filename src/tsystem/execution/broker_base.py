@@ -184,7 +184,12 @@ class Broker(ABC):
 
     Each adapter implements all of them and uses the exceptions of this module precisely,
     because the system behaves differently for each one.
+
+    ``mode`` is «paper» for every broker except the one that was explicitly authorized for live trading
+    (see execution/trading_mode.py): the risk limits are tightened when it is «live».
     """
+
+    mode: str = "paper"
 
     @abstractmethod
     def get_account(self) -> AccountInfo:

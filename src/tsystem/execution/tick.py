@@ -17,6 +17,7 @@ from typing import Any
 from tsystem.config.config import ROOT
 from tsystem.execution import orders as od
 from tsystem.execution import state as st
+from tsystem.execution import trading_mode
 from tsystem.execution.broker_base import Broker, BrokerAuthError, BrokerError
 from tsystem.execution.dry_run import DryRunBroker
 from tsystem.execution.runner import _acquire_lock, market_zone
@@ -41,6 +42,7 @@ def _stop_id(day: date, position: dict[str, Any], broker: Broker) -> str:
 
 def run_tick(cfg: dict[str, Any], broker: Broker, now: datetime | None = None, dry_run: bool = False,
              root: Path | None = None) -> TickResult:
+    cfg = trading_mode.cfg_for_broker(cfg, broker)       # live: tighter limits (can only reduce)
     root = root or ROOT
     events.configure(root)
     now = now or datetime.now(timezone.utc)

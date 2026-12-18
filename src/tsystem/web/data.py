@@ -158,7 +158,8 @@ def overview(root: Path, now: datetime | None = None) -> dict[str, Any]:
         cfg = None
 
     out["currency"] = ((cfg or {}).get("settings") or {}).get("account", {}).get("currency", "USD")
-    out["mode"] = ((cfg or {}).get("settings") or {}).get("project", {}).get("mode", "unknown")
+    from tsystem.execution.trading_mode import read_mode
+    out["mode"] = read_mode(root) if ((cfg or {}).get("settings") or {}).get("project", {}).get("mode") == "paper" else "unknown"
     pause = killswitch.read_pause(root)
     out["pause"] = clean(pause) if pause else None
     drift, drift_detail = change_log.drift_status(root)

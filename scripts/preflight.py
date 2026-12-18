@@ -227,12 +227,25 @@ def exit_code(items: list[Item]) -> int:
     return 0 if all(i.status != "KO" for i in items) else 2
 
 
+def _save_result(root: Path, items: list[Item], skipped_tests: bool) -> None:
+    """Remembers the outcome (state/preflight_last.json): the switch to live trading needs a recent full pass."""
+    from tsystem.execution import trading_mode
+
+    record = {"time_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "ok": exit_code(items) == 0,
+              "tests_run": not skipped_tests, "mode": trading_mode.read_mode(root)}
+    try:
+        trading_mode._write_json(Path(root) / trading_mode.PREFLIGHT_FILE, record)
+    except OSError:
+        pass  # a failure to write the note only means that live cannot be switched on yet
+
+
 def main(argv: list[str] | None = None, root: Path = ROOT, factory: Factory | None = None,
          test_runner: TestRunner | None = None) -> int:
     parser = argparse.ArgumentParser(description="Preliminary check before switching the system on.")
     parser.add_argument("--skip-tests", action="store_true", help="do not run the tests (the check counts as KO)")
     args = parser.parse_args(argv)
     items = run_preflight(root, factory, test_runner, args.skip_tests)
+    _save_result(root, items, args.skip_tests)
     for i in items:
         print(f"[{i.status}] {i.name}" + (f" — {i.detail}" if i.detail else ""))
     bad = [i for i in items if i.status == "KO"]
