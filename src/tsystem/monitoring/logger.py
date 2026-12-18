@@ -40,7 +40,8 @@ class SecretFilter(logging.Filter):
 
 
 def log_file(root: Path) -> Path:
-    if not str(root).strip() or str(root) in ("", "/", "."):
+    folder = Path(root)
+    if not str(root).strip() or folder == folder.parent:   # empty, «.» or the root of a drive («/» or «C:\»): never a project
         raise ValueError("The project root is not usable for the system log.")
     return Path(root) / "logs" / "system.log"
 

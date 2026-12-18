@@ -55,7 +55,7 @@ def test_strategies_data_empty_folder(tmp_path):
 def test_the_command_accepts_only_a_plain_id(tmp_path):
     cmd = cm.BY_ID["strategy_backtest"]
     argv, _ = cm.build_argv(cmd, tmp_path, {"id": "demo_rsi2_dip"})
-    assert argv[-1] == "--id=demo_rsi2_dip" and argv[1].endswith("scripts/run_strategy.py")
+    assert argv[-1] == "--id=demo_rsi2_dip" and Path(argv[1]).parts[-2:] == ("scripts", "run_strategy.py")
     for bad in ("../x", "demo_rsi2_dip; rm x", "Demo", "ab", "x" * 60, "a b c"):
         with pytest.raises(cm.CommandError):
             cm.build_argv(cmd, tmp_path, {"id": bad})

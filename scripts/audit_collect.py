@@ -43,7 +43,7 @@ def unknown(statement: str, source: str, why: str) -> dict[str, Any]:
 
 def line_of(path: Path, pattern: str, root: Path) -> str:
     """«relative/path:LINE» of the first line matching the pattern (or just the path)."""
-    rel = str(path.relative_to(root)) if path.is_absolute() and root in path.parents else str(path)
+    rel = path.relative_to(root).as_posix() if path.is_absolute() and root in path.parents else path.as_posix()
     try:
         for n, text in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if re.search(pattern, text):
@@ -73,7 +73,7 @@ def scan_code(root: Path, pattern: str) -> list[str]:
                 continue
             for n, text in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
                 if rx.search(text):
-                    hits.append(f"{path.relative_to(root)}:{n}")
+                    hits.append(f"{path.relative_to(root).as_posix()}:{n}")
     return hits
 
 
@@ -120,11 +120,11 @@ def trap_1(cfg: dict[str, Any], root: Path) -> list[dict[str, Any]]:
                     try:
                         data = read_json(rep)
                         out.append(fact(f"{sid}: funnel outcome", {k: data.get(k) for k in ("outcome", "exit_gate", "reason") if k in data},
-                                        str(rep.relative_to(root))))
+                                        rep.relative_to(root).as_posix()))
                     except (OSError, ValueError) as exc:
-                        out.append(unknown(f"{sid}: funnel outcome", str(rep.relative_to(root)), f"unreadable ({type(exc).__name__})"))
+                        out.append(unknown(f"{sid}: funnel outcome", rep.relative_to(root).as_posix(), f"unreadable ({type(exc).__name__})"))
                 elif rep.exists():
-                    out.append(fact(f"{sid}: neighbors report present", True, str(rep.relative_to(root))))
+                    out.append(fact(f"{sid}: neighbors report present", True, rep.relative_to(root).as_posix()))
                 else:
                     out.append(unknown(f"{sid}: {kind} report", f"reports/{kind}_{sid}.{'json' if kind == 'funnel' else 'csv'}",
                                        "file missing: the test was not run or its output was removed"))
@@ -181,9 +181,9 @@ def trap_4(cfg: dict[str, Any], root: Path) -> list[dict[str, Any]]:
         if rep.exists():
             try:
                 out.append(fact(f"{card['id']}: cost stress table (breakeven is read from it)", read_csv(rep)[:10],
-                                str(rep.relative_to(root))))
+                                rep.relative_to(root).as_posix()))
             except (OSError, csv.Error) as exc:
-                out.append(unknown(f"{card['id']}: cost stress table", str(rep.relative_to(root)), f"unreadable ({type(exc).__name__})"))
+                out.append(unknown(f"{card['id']}: cost stress table", rep.relative_to(root).as_posix(), f"unreadable ({type(exc).__name__})"))
         else:
             out.append(unknown(f"{card['id']}: cost stress table", f"reports/stress_{card['id']}.csv", "file missing: prompt 12.6 not run"))
     return out
@@ -246,9 +246,9 @@ def trap_7(cfg: dict[str, Any], root: Path) -> list[dict[str, Any]]:
             j = read_json(m)
             out.append(fact(f"{j['ticker']}: first date, rows, provider, built on",
                             {"first_date": j.get("first_date"), "rows": j.get("rows"), "provider": j.get("provider"),
-                             "created_at_utc": j.get("created_at_utc")}, str(m.relative_to(root))))
+                             "created_at_utc": j.get("created_at_utc")}, m.relative_to(root).as_posix()))
         except (OSError, ValueError, KeyError) as exc:
-            out.append(unknown(f"{m.name}", str(m.relative_to(root)), f"unreadable ({type(exc).__name__})"))
+            out.append(unknown(f"{m.name}", m.relative_to(root).as_posix(), f"unreadable ({type(exc).__name__})"))
     out.append(unknown("tickers that left the lists (delisted) during the selection window", "(no record in the project)",
                        "the project keeps no archive of delisted tickers: a list of ETFs built today cannot show them"))
     return out

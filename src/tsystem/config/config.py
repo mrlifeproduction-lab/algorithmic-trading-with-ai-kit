@@ -14,7 +14,7 @@ import platform
 import warnings
 from datetime import date
 from importlib import metadata
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 import yaml
@@ -421,7 +421,9 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     _validate_broker(s)
     ex = _require(s, "execution", "settings.yaml")
     state_path = _require(ex, "state_path", "execution")
-    if not isinstance(state_path, str) or not state_path.strip() or Path(state_path).is_absolute():
+    if (not isinstance(state_path, str) or not state_path.strip() or state_path.startswith(("/", "\\"))
+            or Path(state_path).is_absolute() or PurePosixPath(state_path).is_absolute()
+            or PureWindowsPath(state_path).is_absolute()):   # absolute on ANY system, whichever one runs the code
         raise ConfigError("«execution.state_path» must be a path relative to the project folder.")
     if not 0 <= _number(_require(ex, "cash_buffer_pct", "execution"), "execution.cash_buffer_pct") < 100:
         raise ConfigError("«execution.cash_buffer_pct» must be a percentage between 0 and 100 (excluded).")

@@ -13,6 +13,7 @@ import threading
 import time
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
+import os
 from pathlib import Path
 
 import pytest
@@ -414,7 +415,8 @@ def test_launchers_exist_and_are_well_formed():
     body = sh.read_text(encoding="utf-8")
     assert body.startswith("#!/bin/bash") and "scripts/run_web.py" in body and "\r" not in body
     assert "-m venv .venv" in body and "pip install -r requirements.txt" in body
-    assert sh.stat().st_mode & 0o111, "the Mac launcher must be executable"
+    if os.name != "nt":   # a zip file extracted on Windows has no execute bit; Git keeps it (mode 100755) for Mac and Linux
+        assert sh.stat().st_mode & 0o111, "the Mac launcher must be executable"
 
 
 def test_the_page_files_ship_with_the_package_and_use_no_external_resource():
