@@ -2,7 +2,7 @@
 
 **Read them before using the kit.**
 
-- **Teaching purpose.** The kit accompanies the book «Trading algoritmico con l'IA» and is meant for
+- **Teaching purpose.** The kit accompanies the book «Algorithmic Trading with AI» and is meant for
   learning how to design, test and monitor a trading system.
 - **It is not financial advice.** Nothing in the kit is an investment recommendation.
   The securities shown by the scanner are **candidates to analyze**, not trading signals.

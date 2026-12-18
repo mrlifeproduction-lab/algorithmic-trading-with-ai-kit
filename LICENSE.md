@@ -2,7 +2,7 @@
 
 Copyright © 2026 Ettore Marcolin. All rights reserved.
 
-1. **Grant.** Each reader of the book «Trading algoritmico con l'IA» is granted the
+1. **Grant.** Each reader of the book «Algorithmic Trading with AI» is granted the
    non-exclusive and non-transferable right to download, install, use and modify
    this kit for **personal and educational use**.
 2. **Restrictions.** You may not: redistribute the kit, in whole or in part, original or

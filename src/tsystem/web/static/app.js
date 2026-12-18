@@ -297,7 +297,7 @@ function renderOverview(o) {
       h("div", { class: "card mini" }, h("div", { class: "label", text: "Cash" }), h("div", { class: "val", text: money(last.cash, cur) }), sparkline(view.map((p) => p.cash), "#3861fb")),
       h("div", { class: "card mini" }, h("div", { class: "label", text: "Open positions" }), h("div", { class: "val", text: `${exposure}` }), h("span", { class: "muted", style: "grid-column:2;grid-row:1 / span 2;font-size:12.5px", text: `${o.state.queued_orders} queued` })),
       h("div", { class: "card promo" }, h("h3", { text: `Built with «${BOOK.title}»` }),
-        h("p", { text: "Every module you see here is built step by step in the book, with prompts you copy into Claude. Paper trading first, always." }),
+        h("p", { text: `Every module you see here is built step by step in the book «${BOOK.title}», with prompts you copy into Claude. Paper trading first, always.` }),
         BOOK.url ? h("a", { class: "btn light", href: BOOK.url, target: "_blank", rel: "noopener noreferrer", text: "Get the book" }) : ""));
     out.append(h("div", { class: "dash" }, hero, minis));
   }
@@ -396,7 +396,7 @@ async function pollJob() {
 function renderStrategies(s) {
   const out = h("div", { class: "stack" });
   out.append(banner("info", "How it works",
-    "Each strategy is a folder inside strategies/ with a card.yaml and a strategy.py (see docs/strategy_format.md; the book shows how to ask Claude to write them). "
+    "Each strategy is a folder inside strategies/ with a card.yaml and a strategy.py (see docs/strategy_format.md; the book «" + BOOK.title + "» shows how to ask Claude to write them). "
     + "Copy a new folder there and press «Load / refresh». A strategy that loads is NOT validated: it is only readable by the system and it does not trade."));
   out.append(h("div", { class: "card console-card", id: "console-card" }, h("div", { class: "card-head" }, h("h2", { text: "Output" }), h("span", { id: "job-chip" })),
     h("pre", { class: "console", id: "console", text: "Nothing has been run yet. Press «Backtest» on a strategy: its output appears here." })));
@@ -420,6 +420,7 @@ function renderStrategies(s) {
           i.registry && i.registry.in_sync ? h("button", { class: "btn small", text: "Validation funnel", onclick: () => askCommand("strategy_funnel", i, "Validation funnel: " + i.name, "Run the funnel") }) : "",
           canTrial(i) ? h("button", { class: "btn small", text: "Put on paper trial", onclick: () => askCommand("strategy_trial", i, "Put on paper trial: " + i.name, "Start the trial") }) : "",
           onTrial(i) ? h("button", { class: "btn small", text: "Stop trial", onclick: () => askCommand("strategy_trial_stop", i, "Stop the trial: " + i.name, "Stop the trial") }) : "",
+          i.chart ? h("a", { class: "btn small", href: `/reports/${encodeURIComponent(i.chart)}`, target: "_blank", rel: "noopener", text: "Chart: entries and exits" }) : "",
           h("button", { class: "btn primary small", text: "Backtest", disabled: !i.loadable, onclick: () => askBacktest(i) }))));
   })));
   return out;
@@ -464,7 +465,7 @@ function renderIndicators(d) {
   const out = h("div", { class: "stack" });
   out.append(banner("info", "How it works",
     "A strategy imports the built-in indicators directly, and calls the ones of your indicators/ folder with indicator(\"name\", df). "
-    + "Ask Claude to write a new indicator (the book has the prompt), copy its folder into indicators/ and press «Load / refresh»: it appears here, and strategies can use it. "
+    + "Ask Claude to write a new indicator (the book «" + BOOK.title + "» has the prompt), copy its folder into indicators/ and press «Load / refresh»: it appears here, and strategies can use it. "
     + "An indicator that is accepted is NOT validated: it only reads the prices and it makes no decision."));
   out.append(h("p", { class: "muted", text: `${d.count} indicators: ${d.builtin.length} built in, ${d.custom.length} in your folder (${d.custom_loadable} accepted).` }));
   out.append(h("h2", { text: "Your indicators" }));
@@ -598,7 +599,7 @@ function renderHelp() {
       h("ol", { class: "steps" },
         li("Check the installation", "On the Run page press “Check the installation”. It must list every library as OK."),
         li("Try the example", "Press “Dry run with example data”. It uses made-up data and a fake broker: you see how orders are planned and nothing is sent."),
-        li("Add your keys", "Create the .env file as the book explains, then press “Check the keys file”. Only “present” or “missing” is shown, never a value."),
+        li("Add your keys", "Create the .env file as the book «" + BOOK.title + "» explains, then press “Check the keys file”. Only “present” or “missing” is shown, never a value."),
         li("Check the paper broker", "Press “Check the paper broker connection”. It reads equity, cash and the market clock of your SIMULATED account."),
         li("Run the daily cycles", "Evening cycle after the close, morning check after the open. Use the dry-run versions first."))),
     h("div", { class: "card" }, h("h2", { text: "Safety notes" }),

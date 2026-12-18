@@ -240,6 +240,8 @@ def strategies(root: Path) -> dict[str, Any]:
         record = trial.funnel_record(Path(root), p.id) if item["registry"] is not None else None
         item["funnel"] = ({"outcome": str(record.get("outcome", "")), "admitted": trial.funnel_admitted(Path(root), p.id),
                            "date": str(record.get("date", ""))} if record else None)
+        chart = f"strategy_{p.id}_chart.html"
+        item["chart"] = chart if (Path(root) / "reports" / chart).is_file() else None
         items.append(item)
     return {"folder": "strategies", "count": len(items), "loadable": sum(1 for i in items if i["loadable"]),
             "items": items}

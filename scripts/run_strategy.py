@@ -3,7 +3,8 @@
 Usage:  python scripts/run_strategy.py --id <strategy id>
 The strategy must pass the loader checks (see docs/strategy_format.md). It is simulated alone, with the costs
 and the sizing of the system, ONLY on the selection window: the locked window is never read here.
-Saves reports/strategy_<id>_equity.csv, reports/strategy_<id>_trades.csv, reports/strategy_<id>_metrics.csv,
+Saves reports/strategy_<id>_equity.csv, _trades.csv, _metrics.csv and the chart _chart.html (price with green
+arrows for the entries and red arrows for the exits; daily / weekly / monthly),
 prints the metrics and adds a row to docs/experiments.csv (every attempt is logged, rule 10).
 WARNING: a result on the selection window proves nothing yet: the strategy stays «candidate» until it has gone
 through the validation funnel of chapter 12. Until the backtester acceptance test is passed (prompt 11.3) the
@@ -21,9 +22,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from tsystem.backtest.metrics import metrics_table  # noqa: E402
+from tsystem.backtest.trade_chart import ChartError, build_trade_chart  # noqa: E402
 from tsystem.backtest.satellite_search import account_backtest, sleeve_component  # noqa: E402
 from tsystem.config.config import ConfigError, load_config, validate_config  # noqa: E402
-from tsystem.data.store import DataIntegrityError, load_selection  # noqa: E402
+from tsystem.data.store import DataIntegrityError, in_selection_mask, load_selection  # noqa: E402
 from tsystem.learning.experiment_log import log_experiment  # noqa: E402
 from tsystem.strategies.plugins import PluginError, load_catalog  # noqa: E402
 
@@ -50,6 +52,12 @@ def run_plugin(strategy_id: str, root: Path):
     return cfg, account_backtest(components, cfg, data), plugin
 
 
+def data_for_chart(ticker: str, cfg, root: Path) -> pd.DataFrame:
+    """Prices to draw: only the rows of the selection window (the locked window is never read)."""
+    df = load_selection(ticker, cfg, root)
+    return df.loc[in_selection_mask(df, cfg)]
+
+
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     parser = argparse.ArgumentParser(description="Backtest of one strategy of the strategies/ folder")
     parser.add_argument("--id", required=True, help="the id of the strategy (the name of its folder)")
@@ -66,6 +74,14 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     r.trades.to_csv(folder / f"{stem}_trades.csv", index=False)
     table = metrics_table(r, cfg)
     table.to_csv(folder / f"{stem}_metrics.csv", index=False)
+    try:
+        page = build_trade_chart(f"{plugin.card['name']}: entries and exits",
+                                 {t: data_for_chart(t, cfg, root) for t in plugin.card["tickers"]}, r.trades)
+        (folder / f"{stem}_chart.html").write_text(page, encoding="utf-8")
+        chart_note = f"; chart reports/{stem}_chart.html"
+    except (ChartError, DataIntegrityError, FileNotFoundError) as exc:
+        chart_note = ""
+        print(f"Note: the chart was not drawn ({exc}).")
     costs = cfg["settings"]["costs"]["cost_per_side_pct"]
     log_experiment(cfg, f"backtest of the strategy {plugin.id} ({plugin.card.get('kind', 'user')})", "selection",
                    f"cost per side {costs}%; fingerprint {plugin.fingerprint[:12]}", "run", f"{len(r.trades)} trades",
@@ -80,7 +96,7 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         view = table.copy()
         view["value"] = [f"{v:,.3f}" if isinstance(v, float) else v for v in view["value"]]
         print(view.to_string(index=False))
-    print(f"\nSaved reports/{stem}_equity.csv, _trades.csv and _metrics.csv; row added to docs/experiments.csv.")
+    print(f"\nSaved reports/{stem}_equity.csv, _trades.csv and _metrics.csv{chart_note}; row added to docs/experiments.csv.")
     print("This is NOT a validation: the strategy stays «candidate». The locked window was NOT read.")
     return 0
 

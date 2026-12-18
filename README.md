@@ -16,6 +16,10 @@ This page does not explain how to install or run the software. **All the operati
 
 The book also explains why each part is built the way it is, so that you understand every setting and every function.
 
+## Meet Ector, your guide
+
+Chapter 20 of the book **Algorithmic Trading with AI** contains a prompt that you can **photograph and give to Claude to bring Ector to life**: a personal guide who knows this kit, explains every screen in plain words, helps you write and test strategies and indicators, and guides you when something goes wrong. Ector is in the book, not in this folder. Never give Ector your broker keys.
+
 👉 **[Get the book on Amazon](AMAZON_LINK_HERE)**
 
 ## Download the software

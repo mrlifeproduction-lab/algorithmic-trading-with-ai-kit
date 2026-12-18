@@ -31,7 +31,7 @@ if ! "$PY" -c "import importlib.util as u,sys; sys.exit(0 if all(u.find_spec(m) 
     echo
     echo "The libraries could not be installed. Check that the computer is connected to the internet."
     echo "Then double-click this file again: it will continue from here."
-    echo "If the problem remains, copy the message above into prompt 20.1 of the book."
+    echo "If the problem remains, copy the message above into prompt 20.1 of the book «Algorithmic Trading with AI»."
     pause_and_exit
   fi
 fi
