@@ -422,8 +422,16 @@ def test_launchers_exist_and_are_well_formed():
 def test_the_page_files_ship_with_the_package_and_use_no_external_resource():
     for name in ("index.html", "app.css", "app.js"):
         text = (srv.STATIC_DIR / name).read_text(encoding="utf-8")
-        assert "http://" not in text.replace("http://www.w3.org/2000/svg", "") and "https://" not in text, name
+        # The only address allowed is the book's page, opened by a click on a link (never loaded by the page itself).
+        text = text.replace("http://www.w3.org/2000/svg", "").replace("https://amzn.eu/d/03Y6cxYW", "")
+        assert "http://" not in text and "https://" not in text, name
     assert "__SESSION_TOKEN__" in (srv.STATIC_DIR / "index.html").read_text(encoding="utf-8")
+
+
+def test_the_book_link_is_a_plain_link_and_not_a_loaded_resource():
+    js = (srv.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert js.count("https://amzn.eu/d/03Y6cxYW") == 1
+    assert 'rel: "noopener noreferrer"' in js and "fetch(BOOK" not in js and "src: BOOK" not in js
 
 
 def test_page_script_never_inserts_server_text_as_html():

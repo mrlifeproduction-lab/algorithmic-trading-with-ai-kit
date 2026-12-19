@@ -239,3 +239,11 @@ input.changed { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(47, 111, 2
 .danger-text { color: var(--red); font-weight: 600; }
 
 .btns { display: inline-flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* Book call to action: header button, banner on every page, footer link */
+.cta-bar { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap; padding: 11px clamp(14px, 3vw, 40px);
+  color: #fff; font-size: 13.5px; text-align: center; background: linear-gradient(135deg, #2347d6 0%, #3861fb 55%, #12a97a 130%); }
+.cta-bar .cta-text b { font-weight: 700; }
+.book-btn { white-space: nowrap; }
+.foot-link { color: var(--blue); font-weight: 650; text-decoration: underline; }
+@media (max-width: 760px) { .book-btn { display: none; } }

@@ -1,5 +1,7 @@
 # Algorithmic Trading with AI — the companion software
 
+> 📘 **[Get the book «Algorithmic Trading with AI» on Amazon](https://amzn.eu/d/03Y6cxYW)** — this software is built step by step in the book, from an empty folder to paper trading.
+
 This trading system was built following the method and the instructions of the book **Algorithmic Trading with AI** by **Ettore Marcolin**. It is a system for daily bars, organized with the SISTEMA method, that runs by default on a simulated account (paper trading).
 
 ## The instructions are in the book
@@ -20,7 +22,7 @@ The book also explains why each part is built the way it is, so that you underst
 
 Chapter 20 of the book **Algorithmic Trading with AI** contains a prompt that you can **photograph and give to Claude to bring Ector to life**: a personal guide who knows this kit, explains every screen in plain words, helps you write and test strategies and indicators, and guides you when something goes wrong. Ector is in the book, not in this folder. Never give Ector your broker keys.
 
-👉 **[Get the book on Amazon](AMAZON_LINK_HERE)**
+👉 **[Get the book on Amazon](https://amzn.eu/d/03Y6cxYW)**
 
 ## Download the software
 

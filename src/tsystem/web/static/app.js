@@ -15,8 +15,9 @@ const ICONS = {
   refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/></svg>',
 };
 ICONS.sun = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
-/* Put the page of your book on Amazon here (leave empty to hide the button). */
-const BOOK = { title: "Algorithmic Trading with AI", author: "Ettore Marcolin", url: "" };
+/* The book on Amazon: used by the header button, the banner on every page and the footer (leave url empty to hide them). */
+const BOOK = { title: "Algorithmic Trading with AI", author: "Ettore Marcolin", url: "https://amzn.eu/d/03Y6cxYW" };
+function bookLink(cls, label) { return BOOK.url ? h("a", { class: cls, href: BOOK.url, target: "_blank", rel: "noopener noreferrer", text: label }) : null; }
 function applyTheme(name) {
   document.documentElement.dataset.theme = name;
   try { localStorage.setItem("ts-theme", name); } catch (err) { /* private mode: keep it for this visit only */ }
@@ -618,14 +619,15 @@ function shell() {
   const side = h("header", { class: "side" }, h("div", { class: "brand" }, h("div", { class: "brand-mark", text: "TS" }), h("div", {}, h("div", { class: "brand-name", text: BOOK.title }), h("div", { class: "brand-sub", text: "by " + BOOK.author + " · companion trading system" }))), nav,
     h("div", { class: "tools", id: "tools" }));
   const strip = h("div", { class: "ticker", id: "ticker" });
+  const cta = BOOK.url ? h("div", { class: "cta-bar" }, h("span", { class: "cta-text" }, h("b", { text: "This system is built step by step in the book " }), h("b", { text: "«" + BOOK.title + "»" }), " by " + BOOK.author + ": every prompt, every setting, from an empty folder to paper trading."), bookLink("btn light small", "Get the book on Amazon")) : null;
   const main = h("main", { class: "main", id: "main" });
-  const foot = h("footer", { class: "side-foot" }, h("b", { text: "Local only. " }), "This page runs on your computer and talks to nothing else. Your keys are never shown. Nothing here is a forecast, a promise of return or financial advice.");
-  document.getElementById("app").replaceChildren(h("div", { class: "shell" }, side, strip, main, foot));
+  const foot = h("footer", { class: "side-foot" }, h("b", { text: "Local only. " }), "This page runs on your computer and talks to nothing else. Your keys are never shown. Nothing here is a forecast, a promise of return or financial advice.", BOOK.url ? [" ", bookLink("foot-link", "Get the book «" + BOOK.title + "» on Amazon")] : null);
+  document.getElementById("app").replaceChildren(h("div", { class: "shell" }, side, strip, cta, main, foot));
 }
 function paintTools(o) {
   if (o && o.sample) o = null; // sample numbers never go in the top strip
   const themeBtn = h("button", { class: "iconbtn", title: "Light / dark", "aria-label": "Switch light or dark theme", html: ICONS.sun, onclick: () => { applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light"); } });
-  document.getElementById("tools").replaceChildren(modeSwitch(), themeBtn);
+  document.getElementById("tools").replaceChildren(bookLink("btn primary small book-btn", "Get the book"), modeSwitch(), themeBtn);
   const strip = document.getElementById("ticker");
   const last = o && o.series && o.series.length ? o.series[o.series.length - 1] : null;
   const item = (label, value, cls) => [h("span", {}, label, h("b", { class: cls || "", text: value })), h("i", { class: "sep" })];
