@@ -14,6 +14,7 @@ const ICONS = {
   broker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3"/><path d="M16 7l3 3"/><path d="M14 9l2 2"/></svg>',
   refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/></svg>',
 };
+ICONS.command = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>';
 ICONS.sun = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
 /* The book on Amazon: used by the header button, the banner on every page and the footer (leave url empty to hide them). */
 const BOOK = { title: "Algorithmic Trading with AI", author: "Ettore Marcolin", url: "https://amzn.eu/d/03Y6cxYW" };
@@ -25,6 +26,7 @@ function applyTheme(name) {
 (function initTheme() { let saved = "dark"; try { saved = localStorage.getItem("ts-theme") || "dark"; } catch (err) { /* ignore */ } document.documentElement.dataset.theme = saved === "light" ? "light" : "dark"; })();
 const PAGES = [
   { id: "overview", label: "Overview", title: "Overview", sub: "Your paper account at a glance" },
+  { id: "command", label: "Command", title: "Command center", sub: "The whole system at work: market flow, daily cycle, account and fills" },
   { id: "run", label: "Run", title: "Run", sub: "Checks, data and daily cycles with one click" },
   { id: "strategies", label: "Strategies", title: "Strategies", sub: "The strategies in your strategies/ folder" },
   { id: "indicators", label: "Indicators", title: "Indicators", sub: "What a strategy can use: built into the kit and your own" },
@@ -643,6 +645,7 @@ function paintTools(o) {
 }
 function go(page) { location.hash = page; }
 async function render() {
+  ccStop();
   const page = PAGES.find((p) => p.id === state.page) || PAGES[0];
   document.querySelectorAll(".nav button").forEach((b) => b.classList.toggle("active", b.dataset.page === page.id));
   const main = document.getElementById("main");
@@ -655,6 +658,7 @@ async function render() {
   try {
     let content;
     if (page.id === "overview" || page.id === "reports") { state.overview = state.sample && page.id === "overview" ? Object.assign(sampleOverview(), { sample: true, mode: state.mode }) : await api("/api/overview"); paintTools(state.overview); content = page.id === "overview" ? renderOverview(state.overview) : renderReports(state.overview); }
+    else if (page.id === "command") { paintTools(state.overview); content = renderCommand(await api("/api/command")); }
     else if (page.id === "run") { paintTools(state.overview); if (!state.commands) state.commands = (await api("/api/commands")).commands; content = renderRun(); }
     else if (page.id === "strategies") { if (!state.commands) state.commands = (await api("/api/commands")).commands; state.strategies = await api("/api/strategies"); content = renderStrategies(state.strategies); }
     else if (page.id === "indicators") { content = renderIndicators(await api("/api/indicators")); }

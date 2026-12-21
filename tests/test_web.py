@@ -314,13 +314,14 @@ def test_the_page_and_the_static_files(running):
     assert status == 200 and b"test-token-123" in raw and b"__SESSION_TOKEN__" not in raw
     assert "script-src 'self'" in headers["Content-Security-Policy"] and headers["Cache-Control"] == "no-store"
     assert call(app, "GET", "/static/app.js")[0] == 200 and call(app, "GET", "/static/app.css")[0] == 200
+    assert call(app, "GET", "/static/command.js")[0] == 200
     for bad in ("/static/../server.py", "/static/index.html", "/static/%2e%2e/server.py", "/nope"):
         assert call(app, "GET", bad)[0] == 404
 
 
 def test_every_get_answer_is_valid_json_and_has_no_secret(running):
     app, _ = running
-    for path in ("/api/overview", "/api/commands", "/api/settings", "/api/jobs", "/api/indicators"):
+    for path in ("/api/overview", "/api/command", "/api/commands", "/api/settings", "/api/jobs", "/api/indicators"):
         status, headers, raw = call(app, "GET", path)
         assert status == 200 and "application/json" in headers["Content-Type"], path
         assert FAKE_SECRET.encode() not in raw, path
@@ -420,7 +421,7 @@ def test_launchers_exist_and_are_well_formed():
 
 
 def test_the_page_files_ship_with_the_package_and_use_no_external_resource():
-    for name in ("index.html", "app.css", "app.js"):
+    for name in ("index.html", "app.css", "app.js", "command.js"):
         text = (srv.STATIC_DIR / name).read_text(encoding="utf-8")
         # The only address allowed is the book's page, opened by a click on a link (never loaded by the page itself).
         text = text.replace("http://www.w3.org/2000/svg", "").replace("https://amzn.eu/d/03Y6cxYW", "")
@@ -435,7 +436,7 @@ def test_the_book_link_is_a_plain_link_and_not_a_loaded_resource():
 
 
 def test_page_script_never_inserts_server_text_as_html():
-    js = (srv.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    js = (srv.STATIC_DIR / "app.js").read_text(encoding="utf-8") + (srv.STATIC_DIR / "command.js").read_text(encoding="utf-8")
     uses = [line for line in js.splitlines() if "html:" in line or "innerHTML" in line or "insertAdjacentHTML" in line]
     allowed = ("ICONS", "refresh", "// only constant icon strings")
     assert all(any(a in line for a in allowed) for line in uses), uses
@@ -589,3 +590,56 @@ def test_an_interface_restart_switches_live_off(running):
     tm = _ready_for_live(app)
     tm.activate_live(app.root, True, tm.ACCEPT_PHRASE)
     assert tm.reset_to_paper_at_start(app.root) is True and tm.read_mode(app.root) == "paper"
+
+
+# ---------------------------------------------------------------- the Command center page
+
+def write_prices(root: Path, ticker: str, drift: float, sessions: int = 300) -> None:
+    """SYNTHETIC daily closes, in the file format of data/processed (made up for the test)."""
+    folder = root / "data" / "processed"
+    folder.mkdir(parents=True, exist_ok=True)
+    rows, price = ["date,open,high,low,close,volume"], 100.0
+    for i in range(sessions):
+        price *= 1 + drift + (0.002 if i % 2 else -0.002)
+        rows.append(f"{(date(2023, 1, 2) + timedelta(days=i)).isoformat()},{price},{price},{price},{price},1000")
+    (folder / f"{ticker}.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+def test_command_center_with_no_data_says_so_and_invents_nothing(tmp_path):
+    out = wd.command_center(make_root(tmp_path), NOW)
+    assert out["flow"]["available"] is False and out["flow"]["tickers"] == []
+    assert out["account"]["equity"] is None and out["account"]["series"] == [] and out["log"] == []
+    assert [s["id"] for s in out["pipeline"]] == ["data", "regime", "signal", "sizing", "risk", "orders", "logger"]
+    assert out["pipeline"][0]["value"].startswith("0/")
+
+
+def test_command_center_reads_real_files_and_computes_the_flow(tmp_path):
+    root = make_root(tmp_path, with_data=True)
+    write_prices(root, "SPY", 0.002)
+    write_prices(root, "QQQ", -0.002)
+    out = wd.command_center(root, NOW)
+    flow = out["flow"]
+    assert flow["available"] is True and {t["ticker"] for t in flow["tickers"]} == {"SPY", "QQQ"}
+    spy = next(t for t in flow["tickers"] if t["ticker"] == "SPY")
+    assert len(spy["series"]) == wd.FLOW_SESSIONS and spy["series"][-1] == 0 and spy["series"][0] < 0   # rebased to now, rising
+    assert spy["trend"] == "up" and next(t for t in flow["tickers"] if t["ticker"] == "QQQ")["trend"] == "down"
+    assert flow["breadth"] == 50 and flow["trend_sma"] == load_config(root)["settings"]["regimes"]["trend_sma"]
+    assert out["account"]["equity"] > 0 and len(out["account"]["series"]) == 40
+    assert out["log"][0]["ticker"] == "SPY" and out["pipeline"][3]["value"] == "1"   # one open position
+    assert out["pipeline"][0]["value"] == f"2/{flow['expected']}"
+
+
+def test_command_center_skips_a_broken_price_file_without_failing(tmp_path):
+    root = make_root(tmp_path)
+    write_prices(root, "SPY", 0.001)
+    (root / "data" / "processed" / "QQQ.csv").write_text("not,a,price,file\n1,2,3,4\n", encoding="utf-8")
+    out = wd.command_center(root, NOW)
+    assert [t["ticker"] for t in out["flow"]["tickers"]] == ["SPY"]
+
+
+def test_command_center_page_labels_demo_data_and_respects_reduced_motion():
+    js = (srv.STATIC_DIR / "command.js").read_text(encoding="utf-8")
+    assert "DEMO" in js and "DEMO DATA" in js and "not financial advice" in js
+    assert "prefers-reduced-motion" in js and "captureStream" in js and "MediaRecorder" in js
+    assert "fetch(" not in js and "XMLHttpRequest" not in js      # the page draws what app.js gives it, nothing else
+    assert "prefers-reduced-motion" in (srv.STATIC_DIR / "app.css").read_text(encoding="utf-8")

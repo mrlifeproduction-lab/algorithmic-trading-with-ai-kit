@@ -31,7 +31,8 @@ HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 PORT_TRIES = 20
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-STATIC_FILES = {"app.css": "text/css; charset=utf-8", "app.js": "text/javascript; charset=utf-8"}
+STATIC_FILES = {"app.css": "text/css; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
+                "command.js": "text/javascript; charset=utf-8"}
 MAX_BODY = 64 * 1024
 APP_CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
            "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -130,6 +131,8 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
                     self._static(path[len("/static/"):])
                 elif path == "/api/overview":
                     self._json(data.overview(app.root))
+                elif path == "/api/command":
+                    self._json(data.command_center(app.root))
                 elif path == "/api/strategies":
                     self._json(data.strategies(app.root))
                 elif path == "/api/indicators":

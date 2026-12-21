@@ -4,7 +4,8 @@ A complete, working trading system for daily bars, organized with the SISTEMA me
 
 ## Capabilities
 
-- A local web interface with one page for each task: overview, run, strategies, indicators, broker, settings and reports.
+- A local web interface with one page for each task: overview, command center, run, strategies, indicators, broker, settings and reports.
+- A **Command center** page that shows the whole system at work: market flow of the assets, the seven stages of the daily cycle, the paper account and the fills log. Anything not yet in your files is shown as demo data and tagged as such. A vertical 9:16 view can be recorded as a short clip.
 - **Create and test your own strategies.** Rules are written before testing, and backtest and paper trading share the same signal code.
 - **Create new indicators**, standard or your own, and use them in your strategies.
 - Validate a strategy with out-of-sample tests, transaction costs and risk limits before relying on it.

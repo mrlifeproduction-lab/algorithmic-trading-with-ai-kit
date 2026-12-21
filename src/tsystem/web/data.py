@@ -28,6 +28,9 @@ SERIES_MAX = 600
 TRADES_MAX = 30
 EVENTS_MAX = 40
 EVENT_DAYS = 7
+FLOW_SESSIONS = 60   # sessions of price history drawn by the Command center
+RANK_SESSIONS = 20   # sessions over which the strongest and the weakest assets are ranked
+LOG_LINES = 12       # most recent fills written in the Command center log
 REPORT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 
@@ -245,3 +248,87 @@ def strategies(root: Path) -> dict[str, Any]:
         items.append(item)
     return {"folder": "strategies", "count": len(items), "loadable": sum(1 for i in items if i["loadable"]),
             "items": items}
+
+
+def _market_flow(root: Path, cfg: dict[str, Any] | None) -> dict[str, Any]:
+    """Real daily closes of the study tickers (data/processed) for the Command center.
+
+    Each line is the price in % of its LAST close, so that all of them meet at «now». The trend comes from the same
+    function and the same moving average (regimes.trend_sma) the system uses. Nothing is invented: a ticker without
+    a readable file is left out, and with no file at all «available» is False and the page shows labelled demo data.
+    """
+    out: dict[str, Any] = {"available": False, "sessions": FLOW_SESSIONS, "rank_sessions": RANK_SESSIONS,
+                           "as_of": None, "breadth": None, "tickers": [], "expected": 0, "trend_sma": None}
+    if not cfg:
+        return out
+    import pandas as pd
+
+    from tsystem.analysis.regimes import trend_regime
+
+    settings = cfg["settings"]
+    tickers = list((settings.get("universe") or {}).get("study_tickers") or [])
+    reg = settings["regimes"]
+    out["expected"] = len(tickers)
+    out["trend_sma"] = int(reg["trend_sma"])
+    rows: list[dict[str, Any]] = []
+    for ticker in tickers:
+        path = Path(root) / "data" / "processed" / f"{ticker}.csv"
+        try:
+            df = pd.read_csv(path, index_col=0, parse_dates=True)
+            close = df["close"].astype(float).dropna()
+        except (OSError, KeyError, ValueError):
+            continue
+        if len(close) < RANK_SESSIONS + 2:
+            continue
+        trend = trend_regime(close, int(reg["trend_sma"]), float(reg["trend_buffer_pct"])).iloc[-1]
+        window = close.tail(FLOW_SESSIONS)
+        last = float(window.iloc[-1])
+        rows.append({"ticker": ticker, "date": str(window.index[-1].date()),
+                     "series": [round((float(v) / last - 1) * 100, 3) for v in window],
+                     "change_1d": round((last / float(close.iloc[-2]) - 1) * 100, 3),
+                     "change_rank": round((last / float(close.iloc[-RANK_SESSIONS - 1]) - 1) * 100, 3),
+                     "trend": trend if trend in ("up", "down") else None})
+    if rows:
+        valid = [r for r in rows if r["trend"]]
+        out.update({"available": True, "tickers": rows, "as_of": max(r["date"] for r in rows),
+                    "breadth": round(100 * sum(r["trend"] == "up" for r in valid) / len(valid)) if valid else None})
+    return out
+
+
+def command_center(root: Path, now: datetime | None = None) -> dict[str, Any]:
+    """Everything the Command center page draws: real market flow, account, pipeline counts and fills log.
+
+    It only reads files (see overview()). Whatever is missing comes back empty or None and the page labels the demo data.
+    """
+    root = Path(root)
+    ov = overview(root, now)
+    try:
+        cfg = load_checked_config(root)
+    except Exception:  # noqa: BLE001 - the page must open anyway; the problem is shown on the Overview page
+        cfg = None
+    flow = _market_flow(root, cfg)
+    series = ov.get("series") or []
+    state = ov.get("state") or {}
+    ups = sum(1 for t in flow["tickers"] if t["trend"] == "up")
+    downs = sum(1 for t in flow["tickers"] if t["trend"] == "down")
+    active = sum(1 for s in (ov.get("strategies") or []) if s.get("state") in ("active", "observation"))
+    fills = jr.read_journal(root)
+    log = [{"date": t.get("session_date"), "ticker": t.get("ticker"), "side": t.get("side"), "qty": t.get("qty"),
+            "price": t.get("fill_price"), "component": t.get("component")} for t in (ov.get("trades") or [])[:LOG_LINES]]
+    pipeline = [
+        {"id": "data", "label": "DATA", "value": f"{len(flow['tickers'])}/{flow['expected']}", "note": "assets with data"},
+        {"id": "regime", "label": "REGIME", "value": f"{ups}↑ {downs}↓", "note": "trend up / down"},
+        {"id": "signal", "label": "SIGNAL", "value": str(active), "note": "active strategies"},
+        {"id": "sizing", "label": "SIZING", "value": str(len(ov.get("positions") or [])), "note": "open positions"},
+        {"id": "risk", "label": "RISK", "value": "PAUSED" if ov.get("pause") else str(len(ov.get("events") or [])),
+         "note": "pause active" if ov.get("pause") else "alerts, 7 days"},
+        {"id": "orders", "label": "ORDERS", "value": str(state.get("queued_orders", 0)), "note": "queued"},
+        {"id": "logger", "label": "LOGGER", "value": str(len(fills)), "note": "fills logged"},
+    ]
+    return clean({"generated_utc": ov.get("generated_utc"), "mode": ov.get("mode"), "currency": ov.get("currency"),
+                  "config_error": ov.get("config_error"), "flow": flow,
+                  "account": {"equity": series[-1]["equity"] if series else None,
+                              "start_equity": series[0]["equity"] if series else None,
+                              "first_date": series[0]["date"] if series else None,
+                              "series": [r["equity"] for r in series][-SERIES_MAX:]},
+                  "pipeline": pipeline, "log": log})

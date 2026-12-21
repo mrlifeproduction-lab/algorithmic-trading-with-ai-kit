@@ -71,6 +71,7 @@ Paths relative to `src/tsystem/`. Each module has a single responsibility and a 
 | M | `monitoring/compare.py` | paper / backtest comparison | two series → deviations |
 | M | `web/server.py` | local web server: 127.0.0.1 only, Host and session-token checks, standard library only | requests → pages and JSON |
 | M | `web/data.py` | read-only view of the system for the pages; never returns the values of `.env` | files → JSON |
+| M | `web/static/command.js` | the Command center page: one canvas that draws the market flow, the daily cycle, the account and the fills log from `/api/command`; made-up numbers only when a piece of data is missing, always tagged DEMO; Social 9:16 mode and clip recording in the browser | JSON → animation |
 | M | `web/commands.py` | the FIXED list of scripts the page can run, one at a time, no shell | button → script output |
 | M | `web/broker_edit.py` | the Broker page: writes the Alpaca PAPER keys to `.env` (values never returned or logged, BROKER_PAPER always true, key that looks live refused) | page → .env |
 | M | `web/mode_edit.py` | the PAPER TRADING / GO LIVE switch of the interface; all rules in `execution/trading_mode.py` | page → state/trading_mode.json |
